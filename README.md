@@ -141,17 +141,5 @@ The frontend communicates with the FastAPI backend through REST APIs.
 - React Router manages navigation.
 - API service files organize backend communication.
 - Backend URL and configuration are maintained separately.
+.
 
-During initial development, mock data may be used to build and test interfaces before backend integration.
-
-## Development Notes
-- Maintain reusable React components.
-- Keep pages organized by user role.
-- Validate form inputs.
-- Display loading, success, and error states.
-- Clearly label simulated information with a `SIMULATED` indicator.
-- Do not store sensitive patient information unnecessarily.
-- Ensure that the interface does not present automated assessments as final medical decisions.
-
-## Development Status
-This project is under active development. Frontend pages, API integration, and application features will be updated as implementation progresses.
