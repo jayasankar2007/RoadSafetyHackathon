@@ -90,6 +90,37 @@ with sync_playwright() as p:
     expect(coord.get_by_text("Timed out:")).to_be_visible()
     coord.screenshot(path=f"{SHOTS}/09_coordinator.png", full_page=True)
 
+    # --- Safety net: a retained patient worsens on re-check ---
+    page.goto(f"{URL}/doctor/new")
+    page.get_by_label("Injury", exact=True).fill("Pedestrian, minor fall after bike brushed past")
+    page.get_by_label("Age (years)").fill("30")
+    page.get_by_label("Hours since injury").fill("1")
+    page.get_by_label("Vomiting episodes").fill("0")
+    for row in page.locator(".yesno").all():
+        row.get_by_role("button", name="No").click()
+    expect(page.locator(".pathway").first).to_have_text("Retain and observe", timeout=8000)
+    page.get_by_role("button", name="Save and get decision").click()
+    page.wait_for_url("**/doctor/case/**")
+    expect(page.get_by_text("Watching this retained patient")).to_be_visible(timeout=8000)
+    page.screenshot(path=f"{SHOTS}/11_safety_net_active.png", full_page=True)
+
+    with page.expect_download() as dl:
+        page.get_by_role("button", name="Download referral letter (PDF)").click()
+    assert dl.value.suggested_filename.endswith(".pdf")
+
+    page.get_by_role("link", name="Record re-check now").click()
+    page.wait_for_url("**/reassess")
+    expect(page.get_by_text("Previous GCS: 15")).to_be_visible(timeout=8000)
+    page.get_by_role("radio", name="3 To voice").click()
+    page.get_by_role("radio", name="4 Confused").click()
+    page.get_by_role("radio", name="5 Localises pain").click()
+    expect(page.locator(".pathway").first).to_have_text("Transfer now", timeout=8000)
+    page.get_by_role("button", name="Save and get decision").click()
+    page.wait_for_url(lambda u: u.endswith(u.split("/doctor/case/")[1]) and "reassess" not in u)
+    expect(page.get_by_text("Patient worsened: case reopened automatically")).to_be_visible(timeout=8000)
+    expect(page.get_by_text("Waiting for 3 neurosurgeons")).to_be_visible(timeout=8000)
+    page.screenshot(path=f"{SHOTS}/12_safety_net_escalated.png", full_page=True)
+
     page.get_by_role("button", name="தமிழ்").click()
     page.goto(f"{URL}/doctor/new")
     page.screenshot(path=f"{SHOTS}/10_tamil_form.png")

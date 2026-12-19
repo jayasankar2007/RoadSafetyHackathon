@@ -7,9 +7,13 @@ Road users protected: crash victims with head injuries, mostly two-wheeler rider
 
 > Hackathon prototype. All patients, staff and hospitals in this repository are **synthetic**. The clinical rules are **demonstration rules based on published criteria, not clinically validated**. Refer-or-Retain is decision support only: the treating doctor decides, and it must never delay emergency treatment.
 
-| Duty doctor: live rule preview | Neurosurgeon: three-button decision (phone) | Case timeline |
+| Duty doctor: live rule preview | Neurosurgeon: three-button decision (phone) | Safety net reopens a worsening case |
 |---|---|---|
-| ![New case](docs/screenshots/02_new_case_preview.png) | ![Specialist card](docs/screenshots/05_specialist_card_mobile.png) | ![Timeline](docs/screenshots/08_case_timeline.png) |
+| ![New case](docs/screenshots/02_new_case_preview.png) | ![Specialist card](docs/screenshots/05_specialist_card_mobile.png) | ![Safety net](docs/screenshots/12_safety_net_escalated.png) |
+
+| Case timeline | Generated referral letter |
+|---|---|
+| ![Timeline](docs/screenshots/08_case_timeline.png) | ![Referral letter](docs/screenshots/13_referral_letter.png) |
 
 ---
 
@@ -31,7 +35,8 @@ Refer-or-Retain gets the duty doctor a neurosurgeon's decision within minutes, *
 2. **Automatic specialist selection.** On-call neurosurgeons are ranked by travel time (40%), their hospital's capacity (30%), current workload (20%) and response history (10%). Critical cases go to the **top three at once; the first reply wins**.
 3. **One-tap decision** on a phone: **Retain** (with instructions), **Transfer** (to a named hospital, which is alerted immediately), or **Send resource** (blood, remote guidance, specialist visit).
 4. **Escalation.** No reply within 10 minutes alerts the next surgeon. After two rounds with no reply, the case automatically goes to the nearest neurosurgical hub, so silence never strands a patient.
-5. **Time-stamped record** of every step, which protects the doctor who made the call.
+5. **Safety net for retained patients.** Most referral tools stop once a decision is made. Refer-or-Retain keeps watching the patients it decided to keep: re-checks are due every 30 minutes, the previous GCS is fed back to the rules automatically, and if GCS falls by 2 or a pupil changes the case **reopens by itself** and the top three surgeons are alerted. Missed re-checks remind the doctor, then the district coordinator.
+6. **One-page referral letter (PDF)** generated from the record: findings, criteria met, rule version, who decided what and when, with signature lines. It replaces the handwritten referral slip and is the doctor's proof that the referral followed a protocol.
 
 ## 3. What is real and what is simulated
 
@@ -42,6 +47,8 @@ Refer-or-Retain gets the duty doctor a neurosurgeon's decision within minutes, *
 | Ranking, broadcast, 10-minute escalation, hub fallback | Hospitals: 4 "Demo" hospitals at approximate town coordinates |
 | Referral lifecycle: request, accept, dispatch, arrival | Live hospital capacity: entered by hand on the capacity screen |
 | Audit timeline for every case | Travel times: straight-line estimate, not live traffic |
+| Safety net: scheduled re-checks, auto-reopen, reminders | |
+| One-page referral letter (PDF) | |
 | Real phone alerts through a Telegram bot (optional) | Clinical validation: not done; needs doctors and real cases |
 
 ## 4. How it works
@@ -118,9 +125,9 @@ Create a bot with Telegram's @BotFather, put the token in `TELEGRAM_BOT_TOKEN` i
 
 **What is demonstrated (all on synthetic data):**
 
-- **61 automated backend tests pass**: 33 rule-engine scenarios, 18 access-control tests, and 10 end-to-end workflow tests on a real PostgreSQL database (ranking, broadcast, first-reply-wins, transfer creating a referral, escalation, hub fallback).
-- **`backend/scripts/demo_walkthrough.py`** drives one complete case through every role over the live API.
-- **`frontend/e2e/ui_e2e.py`** clicks through the same case in a real browser, as each role, with no console errors.
+- **66 automated backend tests pass**: 33 rule-engine scenarios, 18 access-control tests, and 15 end-to-end workflow tests on a real PostgreSQL database (ranking, broadcast, first-reply-wins, transfer creating a referral, escalation, hub fallback, safety-net start, auto-reopen on deterioration, missed re-check reminders).
+- **`backend/scripts/demo_walkthrough.py`** drives one complete case through every role over the live API and downloads its referral letter.
+- **`frontend/e2e/ui_e2e.py`** clicks through the same case in a real browser, as each role, then a second case where a retained patient worsens and the safety net reopens it, with no console errors.
 
 Example synthetic run: a 27-year-old rider, GCS 8 with one unreactive pupil, at a taluk hospital without CT. The rules return *Transfer now*; three neurosurgeons are alerted at once; the first replies "Transfer to Chengalpattu" (estimated 48 min); the hub accepts; the ambulance is dispatched; every step appears in the timeline.
 
@@ -128,19 +135,19 @@ Example synthetic run: a 27-year-old rider, GCS 8 with one unreactive pupil, at 
 
 ![Simulated impact](simulation/charts/impact_simulated.png)
 
-| Measure (SIMULATED, mean and 5th–95th percentile) | Today | Refer-or-Retain |
-|---|---|---|
-| Median minutes to definitive care, patients needing surgery | 107 (97–121) | 67 (67–67) |
-| 90th-percentile minutes to definitive care | 217 (212–251) | 190 (117–207) |
-| Unnecessary transfers per 1,000 patients | 443 (406–473) | 111 (98–126) |
-| Patients bounced (extra hospital hop) per 1,000 | 159 (141–176) | 23 (14–30) |
-| Neurosurgeon alerts per 1,000 patients | 0 | 882 (839–926) |
-| Needed surgery but marked low-risk by the rules, per 1,000 | 0 | 2.7 (0–6.5) |
+| Measure (SIMULATED, mean and 5th–95th percentile) | Today | Rules + specialist, no safety net | Refer-or-Retain with safety net |
+|---|---|---|---|
+| Median minutes to definitive care, patients needing surgery | 107 (97–121) | 67 (67–67) | 67 (67–67) |
+| 90th-percentile minutes to definitive care | 217 (212–251) | 190 (117–207) | 158 (89–207) |
+| Unnecessary transfers per 1,000 patients | 443 (406–473) | 111 (98–126) | 111 (98–126) |
+| Patients bounced (extra hospital hop) per 1,000 | 159 (141–176) | 23 (14–30) | 23 (14–30) |
+| Neurosurgeon alerts per 1,000 patients | 0 | 882 (839–926) | 882 (839–926) |
+| Needed surgery but marked low-risk by the rules, per 1,000 | 0 | 2.7 (0–6.5) | 2.7 (0–6.5) |
 
 How to read it:
 - **The gain comes from fewer bounces and fewer unnecessary transfers**, not faster driving. It holds across every assumption we varied: the median time to care for patients needing surgery stays at 67 minutes against 90–178 minutes for today's practice ([sensitivity table](simulation/results/summary.md)).
 - **The cost is surgeon workload:** about 0.9 alerts per head-injury patient in this model, which overstates it because every mild case with a risk factor is sent to the surgeon.
-- **The tail barely improves** (90th percentile 217 → 190 minutes): patients the rules or the surgeon wrongly keep are found late. That is the main safety risk to test in a pilot.
+- **The safety net is what improves the slowest cases.** Without it, patients the rules or the surgeon wrongly keep are found late and the 90th percentile barely moves (217 → 190 minutes). With 30-minute re-checks that reopen the case automatically, it falls to 158 minutes, and to 152 if deterioration is caught within 25 minutes. Wrongly retained patients are still the main safety risk to test in a pilot.
 - Every input is an assumption listed in `simulation/simulate.py`; today's practice is modelled generously (doctors never miss a patient who needs surgery).
 
 ### Known failure cases and limits

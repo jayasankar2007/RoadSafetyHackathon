@@ -51,7 +51,7 @@ USERS = [
     ("admin@demo.ror", "System Admin", "admin", None, False),
 ]
 
-TABLES = ("audit_logs, notifications, referrals, consultations, on_call_roster, "
+TABLES = ("audit_logs, notifications, referrals, retained_watches, consultations, on_call_roster, "
           "decision_evaluations, clinical_observations, clinical_cases, patients, "
           "hospital_memberships, district_memberships, hospitals, districts, "
           "sync_operations, user_roles, users")

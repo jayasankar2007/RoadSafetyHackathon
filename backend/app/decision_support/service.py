@@ -30,7 +30,7 @@ def evaluate_case(
     head_injury: dict | None = None,
 ):
     # Verify that the clinician can access this case.
-    get_case(db, user.id, case_id)
+    case = get_case(db, user.id, case_id)
 
     input_data = {
         "specialist_review_requested": specialist_review_requested,
@@ -59,6 +59,11 @@ def evaluate_case(
     })
 
     if head_injury is not None:
+        from app.consultations.watch import previous_gcs
+
+        if head_injury.get("previous_gcs_total") is None:
+            head_injury = {**head_injury,
+                           "previous_gcs_total": previous_gcs(db, case_id)}
         result = run_head_injury_rules(head_injury)
         input_data["head_injury"] = head_injury
         matched_rules.extend(
@@ -85,8 +90,13 @@ def evaluate_case(
 
     db.add(evaluation)
     db.commit()
-    db.refresh(evaluation)
 
+    if head_injury is not None:
+        from app.consultations.watch import on_assessment
+
+        on_assessment(db, case, result, user)
+
+    db.refresh(evaluation)
     return evaluation
 
 

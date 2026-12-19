@@ -29,7 +29,7 @@ export default function CasePage() {
   const [question, setQuestion] = useState(null);
 
   const { data, error, reload } = usePolling(async () => {
-    const [kase, evaluations, consultations, referrals, timeline, hospitals] =
+    const [kase, evaluations, consultations, referrals, timeline, hospitals, watch] =
       await Promise.all([
         api.get(`/clinical/cases/${caseId}`),
         api.get(`/decision-support/cases/${caseId}/evaluations`),
@@ -37,6 +37,7 @@ export default function CasePage() {
         api.get("/referrals/outgoing"),
         api.get(`/consultations/cases/${caseId}/timeline`),
         api.get("/organizations/hospitals"),
+        api.get(`/consultations/cases/${caseId}/watch`),
       ]);
     const latest = evaluations.data.find((ev) => ev.actions?.[0]?.assessment);
     return {
@@ -46,13 +47,14 @@ export default function CasePage() {
       referrals: referrals.data.filter((r) => r.case_id === caseId),
       timeline: timeline.data,
       hospitalName: Object.fromEntries(hospitals.data.map((h) => [h.id, h.name])),
+      watch: watch.data,
     };
   }, 4000, [caseId]);
 
   if (error && !data) return <ErrorBox message={error} />;
   if (!data) return <p className="muted">Loading…</p>;
 
-  const { kase, result, consultations, referrals, timeline, hospitalName } = data;
+  const { kase, result, consultations, referrals, timeline, hospitalName, watch } = data;
   const pending = consultations.filter((c) => c.status === "pending");
   const decided = consultations.find((c) => c.status === "responded");
   const referral = referrals[0];
@@ -70,6 +72,17 @@ export default function CasePage() {
   const requestSpecialist = () => act(() => api.post("/consultations/request", {
     case_id: caseId, urgency, question: question ?? defaultQuestion(result),
   }));
+  const stopWatch = () => act(() => api.post(`/consultations/cases/${caseId}/watch/close`));
+  const downloadLetter = () => act(async () => {
+    const r = await api.get(`/consultations/cases/${caseId}/referral-letter`,
+      { responseType: "blob" });
+    const url = URL.createObjectURL(r.data);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `referral-${caseToken(caseId)}.pdf`;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 5000);
+  });
   const dispatch = () => act(() => api.post(`/referrals/${referral.id}/dispatch`,
     { dispatch_notes: "Ambulance dispatched" }));
 
@@ -86,9 +99,42 @@ export default function CasePage() {
         </div>
 
         <AssessmentCard result={result} />
-        <Link className="button ghost" to={`/doctor/case/${caseId}/reassess`}>
-          Record new observations (re-assess)
-        </Link>
+        {watch && (
+          <section className={`card safety ${watch.status}`}>
+            <div className="page-head">
+              <div>
+                <div className="eyebrow">Safety net</div>
+                <h2>
+                  {watch.status === "active" && "Watching this retained patient"}
+                  {watch.status === "escalated" && "Patient worsened: case reopened automatically"}
+                  {watch.status === "closed" && "Safety net closed"}
+                </h2>
+              </div>
+              {watch.status === "active" && <Countdown deadline={watch.next_due_at} />}
+            </div>
+            {watch.status === "active" && (
+              <p>Re-check GCS and pupils every {watch.interval_minutes} min.
+                Last GCS {watch.last_gcs ?? "—"} · {watch.checks_done} re-check(s) done
+                {watch.missed_alerts > 0 && <> · <strong>{watch.missed_alerts} reminder(s) missed</strong></>}.
+                If GCS falls by 2 or a pupil changes, the neurosurgeons are alerted at once.</p>
+            )}
+            {watch.status !== "active" && watch.closed_reason && (
+              <p className="muted">{watch.closed_reason}</p>
+            )}
+          </section>
+        )}
+        <div className="row">
+          <Link className={`button ${watch?.status === "active" ? "primary" : "ghost"}`}
+                to={`/doctor/case/${caseId}/reassess`}>
+            {watch?.status === "active" ? "Record re-check now" : "Record new observations (re-assess)"}
+          </Link>
+          {watch?.status === "active" && (
+            <button className="ghost" disabled={busy} onClick={stopWatch}>
+              Stop re-checks (discharged)</button>
+          )}
+          <button className="ghost" disabled={busy} onClick={downloadLetter}>
+            Download referral letter (PDF)</button>
+        </div>
 
         <section className="card">
           <h2>{decided || pending.length ? "Neurosurgeon" : t("alertSpecialist")}</h2>

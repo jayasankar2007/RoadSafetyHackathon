@@ -75,6 +75,11 @@ export function AssessmentCard({ result, compact = false }) {
 }
 
 const ACTION_TEXT = {
+  WATCH_STARTED: "Safety net started",
+  WATCH_CHECK: "Re-check recorded",
+  WATCH_OVERDUE: "Re-check overdue: reminder sent",
+  WATCH_ESCALATED: "Patient worsened: case reopened",
+  WATCH_CLOSED: "Safety net closed",
   SPECIALIST_ALERTED: "Neurosurgeon alerted",
   SPECIALIST_TIMEOUT: "No reply before deadline",
   SPECIALIST_DECISION: "Neurosurgeon decided",
@@ -92,6 +97,9 @@ function detailText(e) {
   if (e.action === "SPECIALIST_ALERTED") return `${d.hospital || ""}, level ${d.escalation_level}, ${d.mode}`;
   if (e.action === "SPECIALIST_DECISION") return `${String(d.decision).replace("_", " ")}${d.minutes_to_decision != null ? `, after ${d.minutes_to_decision} min` : ""}`;
   if (e.action === "SPECIALIST_FALLBACK") return d.reason;
+  if (e.action === "WATCH_CHECK") return `GCS ${d.previous_gcs ?? "?"} → ${d.gcs}`;
+  if (e.action === "WATCH_OVERDUE") return `${d.minutes_late} min late`;
+  if (e.action === "WATCH_STARTED") return `every ${d.interval_minutes} min`;
   return "";
 }
 

@@ -27,6 +27,11 @@ class Settings(BaseSettings):
     BROADCAST_SIZE: int = 3
     MAX_TRAVEL_MINUTES: float = 180
 
+    # Safety net for retained patients
+    WATCH_INTERVAL_MINUTES: int = 30
+    WATCH_GRACE_MINUTES: int = 5
+    WATCH_MISSED_BEFORE_COORDINATOR: int = 2
+
     # Real phone alerts through a Telegram bot (optional)
     TELEGRAM_BOT_TOKEN: str = ""
     APP_PUBLIC_URL: str = "http://localhost:5173"

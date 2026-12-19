@@ -19,3 +19,4 @@ aiofiles
 
 pytest
 pytest-asyncio
+reportlab

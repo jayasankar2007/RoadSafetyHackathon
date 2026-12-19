@@ -9,16 +9,19 @@ import matplotlib.pyplot as plt  # noqa: E402
 
 TODAY = "#f47230"      # categorical slot 2 (orange)
 ROR = "#257de0"        # categorical slot 1 (blue)
+RULES = "#00b894"      # categorical slot 3 (aqua)
 INK = "#191919"
 MUTED = "#666666"
 GRID = "#e6e6e6"
 
 
-def _panel(ax, title, labels, today, ror, unit):
+def _panel(ax, title, labels, today, rules, ror, unit):
     y = range(len(labels))
-    h = 0.36
-    for offset, values, color, name in ((-h / 2 - 0.01, today, TODAY, "Today"),
-                                        (h / 2 + 0.01, ror, ROR, "Refer-or-Retain")):
+    h = 0.26
+    for offset, values, color, name in (
+            (-h - 0.02, today, TODAY, "Today"),
+            (0, rules, RULES, "Rules + specialist, no safety net"),
+            (h + 0.02, ror, ROR, "Refer-or-Retain with safety net")):
         bars = ax.barh([i + offset for i in y], [v["mean"] for v in values],
                        height=h, color=color, label=name, edgecolor="white",
                        linewidth=2)
@@ -49,26 +52,29 @@ def ax_pad(values):
 def draw(payload: dict, out_dir: Path) -> None:
     out_dir.mkdir(exist_ok=True)
     t, r = payload["result"]["today"], payload["result"]["refer_or_retain"]
+    n = payload["result"]["rules_only"]
 
-    fig, axes = plt.subplots(2, 1, figsize=(9, 6.2), dpi=150,
+    fig, axes = plt.subplots(2, 1, figsize=(9.5, 7.4), dpi=150,
                              gridspec_kw={"hspace": 0.75})
     _panel(axes[0], "Minutes to definitive care, patients who need neurosurgery",
            ["Median", "90th\npercentile"],
            [t["median_minutes_to_care"], t["p90_minutes_to_care"]],
+           [n["median_minutes_to_care"], n["p90_minutes_to_care"]],
            [r["median_minutes_to_care"], r["p90_minutes_to_care"]], "minutes")
     _panel(axes[1], "Per 1,000 head-injury patients",
            ["Unnecessary\ntransfers", "Bounced\n(extra hop)"],
            [t["unnecessary_transfers_per_1000"], t["bounced_per_1000"]],
+           [n["unnecessary_transfers_per_1000"], n["bounced_per_1000"]],
            [r["unnecessary_transfers_per_1000"], r["bounced_per_1000"]],
            "patients per 1,000")
-    axes[0].legend(loc="lower right", bbox_to_anchor=(1.0, 1.02), ncol=2,
-                   frameon=False, fontsize=9)
+    axes[0].legend(loc="lower left", bbox_to_anchor=(0.0, 1.1), ncol=3,
+                   frameon=False, fontsize=8.5)
     fig.suptitle("SIMULATED: today's referral practice vs Refer-or-Retain",
                  x=0.02, ha="left", fontsize=13, fontweight="bold", color=INK)
     fig.text(0.02, 0.01,
              "Model with stated assumptions (simulation/simulate.py), not field data. "
              "Bars: mean of 30 runs; whiskers: 5th–95th percentile.",
              fontsize=8, color=MUTED)
-    fig.subplots_adjust(left=0.16, right=0.95, top=0.86, bottom=0.12)
+    fig.subplots_adjust(left=0.16, right=0.95, top=0.82, bottom=0.1)
     fig.savefig(out_dir / "impact_simulated.png")
     plt.close(fig)

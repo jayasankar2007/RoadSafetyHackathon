@@ -205,3 +205,10 @@ th { color: var(--muted); font-weight: 600; }
   .case-layout { grid-template-columns: minmax(0, 1fr) 380px; align-items: start; }
   .three { grid-template-columns: 1fr; }
 }
+
+/* ---------- safety net ---------- */
+.safety { border-left: 6px solid var(--ok); }
+.safety.escalated { border-left-color: var(--critical); background: var(--critical-bg); }
+.safety.closed { border-left-color: var(--line); }
+.safety .page-head { margin-bottom: .25rem; }
+.row { margin-bottom: 1rem; }

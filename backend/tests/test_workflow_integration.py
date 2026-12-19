@@ -33,7 +33,8 @@ from app.organizations.models import District, Hospital, HospitalMembership
 from app.referrals.models import Referral
 from app.users.models import Role, User, UserRole
 
-TABLES = ("audit_logs, notifications, referrals, consultations, on_call_roster, "
+TABLES = ("audit_logs, notifications, referrals, retained_watches, consultations, "
+          "on_call_roster, "
           "decision_evaluations, clinical_observations, clinical_cases, "
           "patients, hospital_memberships, district_memberships, hospitals, "
           "districts, user_roles, users")
@@ -54,7 +55,7 @@ def _db_available() -> bool:
 pytestmark = pytest.mark.skipif(
     not _db_available(), reason="Needs a migrated PostgreSQL database whose name contains 'test'")
 
-NOW = datetime(2026, 12, 20, 2, 0, tzinfo=timezone.utc)
+NOW = datetime.now(timezone.utc).replace(microsecond=0)
 
 
 @pytest.fixture
@@ -123,8 +124,8 @@ def world(db):
                        ("Dr Far Two", far_hub)):
         s = _user(db, name, "neurosurgeon")
         db.add(OnCallRoster(user_id=s.id, hospital_id=hosp.id,
-                            starts_at=NOW - timedelta(hours=6),
-                            ends_at=NOW + timedelta(hours=6)))
+                            starts_at=NOW - timedelta(days=3),
+                            ends_at=NOW + timedelta(days=3)))
         surgeons.append(s)
 
     patient = Patient(hospital_id=peripheral.id, patient_code="SYN-001",
@@ -162,7 +163,7 @@ def test_ranking_skips_unavailable_and_off_shift(db, world):
     names = [r.full_name for r in rank_specialists(db, world["peripheral"],
                                                    now=NOW)]
     assert "Dr Near" not in names
-    later = NOW + timedelta(hours=7)
+    later = NOW + timedelta(days=4)
     assert rank_specialists(db, world["peripheral"], now=later) == []
 
 
@@ -294,3 +295,106 @@ def test_second_request_while_one_is_waiting_is_rejected(db, world):
     with pytest.raises(WorkflowConflict):
         request_specialist(db, world["case"].id, world["doctor"],
                            "Second request", now=NOW)
+
+
+# ---------------------------------------------------------------------------
+# Safety net for retained patients
+# ---------------------------------------------------------------------------
+
+from app.consultations.models import RetainedWatch  # noqa: E402
+from app.consultations.watch import process_overdue_watches  # noqa: E402
+from app.decision_support.service import evaluate_case  # noqa: E402
+
+CALM = dict(age_years=30, gcs_eye=4, gcs_verbal=5, gcs_motor=6,
+            pupils="both_reactive", hours_since_injury=1.0, vomiting_episodes=0,
+            dangerous_mechanism=False, suspected_open_or_depressed_fracture=False,
+            basal_skull_fracture_signs=False, amnesia_before_impact_30min=False,
+            on_anticoagulants=False, post_injury_seizure=False)
+
+
+def _assess(db, world, **changes):
+    return evaluate_case(db, world["case"].id, world["doctor"], False, False,
+                         None, head_injury={**CALM, **changes})
+
+
+def _watch(db):
+    return db.scalar(select(RetainedWatch).order_by(
+        RetainedWatch.created_at.desc()))
+
+
+def test_rules_retain_starts_safety_net(db, world):
+    _assess(db, world)
+    watch = _watch(db)
+    assert watch.status == "active" and watch.reason == "rules_retain"
+    assert watch.last_gcs == 15
+    gap = (watch.next_due_at - watch.last_check_at).total_seconds() / 60
+    assert gap == settings.WATCH_INTERVAL_MINUTES
+
+
+def test_stable_recheck_keeps_watching(db, world):
+    _assess(db, world)
+    _assess(db, world, gcs_verbal=4, hours_since_injury=1.5)   # 15 -> 14
+    watch = _watch(db)
+    assert watch.status == "active" and watch.checks_done == 1
+    assert watch.last_gcs == 14
+
+
+def test_deterioration_reopens_case_and_alerts_surgeons(db, world):
+    _assess(db, world)
+    # GCS 15 -> 12: the engine gets previous GCS from the watch by itself.
+    evaluation = _assess(db, world, gcs_eye=3, gcs_verbal=4, gcs_motor=5)
+    assert evaluation.input_data["head_injury"]["previous_gcs_total"] == 15
+    assert "GCS_DETERIORATION" in evaluation.matched_rule_codes
+
+    watch = _watch(db)
+    assert watch.status == "escalated"
+    alerted = db.scalars(select(Consultation)).all()
+    assert len(alerted) == 3                       # critical -> broadcast
+    assert all(c.urgency == "critical" for c in alerted)
+    assert "SAFETY NET" in alerted[0].question
+    assert "WATCH_ESCALATED" in _audit_actions(db)
+
+
+def test_specialist_retain_starts_watch_and_transfer_closes_it(db, world):
+    _assess(db, world, gcs_eye=3, gcs_verbal=4, gcs_motor=5)  # moderate: no watch
+    assert _watch(db) is None
+    c = request_specialist(db, world["case"].id, world["doctor"],
+                           "GCS 12, please advise", now=NOW)[0]
+    decide(db, c.id, world["surgeons"][0], "retain", "Observe closely", now=NOW)
+    watch = _watch(db)
+    assert watch.status == "active" and watch.reason == "specialist_retain"
+    assert watch.last_gcs == 12
+
+    # Later the patient worsens and is transferred: the watch closes.
+    _assess(db, world, gcs_eye=2, gcs_verbal=2, gcs_motor=4)
+    pending = db.scalars(select(Consultation).where(
+        Consultation.status == "pending")).all()
+    surgeon = {s.id: s for s in world["surgeons"]}
+    decide(db, pending[0].id, surgeon[pending[0].assigned_to], "transfer",
+           destination_hospital_id=world["near_hub"].id)
+    statuses = sorted(w.status for w in db.scalars(select(RetainedWatch)).all())
+    assert statuses == ["escalated"]
+
+
+def test_missed_recheck_alerts_doctor_then_coordinator(db, world):
+    coordinator = _user(db, "District Coordinator", "district_coordinator")
+    db.commit()
+    _assess(db, world)
+    watch = _watch(db)
+    due = watch.next_due_at
+
+    assert process_overdue_watches(db, now=due)["overdue"] == 0  # within grace
+    t1 = due + timedelta(minutes=settings.WATCH_GRACE_MINUTES + 1)
+    assert process_overdue_watches(db, now=t1) == {"overdue": 1,
+                                                    "coordinator_alerts": 0}
+    t2 = t1 + timedelta(minutes=settings.WATCH_GRACE_MINUTES + 1)
+    assert process_overdue_watches(db, now=t2)["coordinator_alerts"] == 1
+    kinds = {(n.user_id, n.notification_type)
+             for n in db.scalars(select(Notification)).all()}
+    assert (world["doctor"].id, "watch_overdue") in kinds
+    assert (coordinator.id, "watch_overdue") in kinds
+
+    # Recording a check resets the reminders.
+    _assess(db, world)
+    db.refresh(watch)
+    assert watch.missed_alerts == 0 and watch.status == "active"

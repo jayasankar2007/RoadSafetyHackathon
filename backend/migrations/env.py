@@ -6,7 +6,7 @@ from sqlalchemy import engine_from_config, pool
 
 from app.core.config import settings
 from app.database.base import Base
-from app.consultations.models import Consultation, OnCallRoster
+from app.consultations.models import Consultation, OnCallRoster, RetainedWatch
 from app.referrals.models import Referral
 from app.notifications.models import Notification
 from app.sync.models import SyncOperation

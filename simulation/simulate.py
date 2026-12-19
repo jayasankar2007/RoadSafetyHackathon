@@ -38,6 +38,13 @@ REFER-OR-RETAIN:
   - Rule misses: a mild case marked low-risk who actually needs surgery is
     found only on re-assessment, after MISSED_DETECTION_MIN.
 
+REFER-OR-RETAIN + SAFETY NET:
+  - Same as above, but every retained patient is re-checked on a schedule
+    (every 30 minutes) and the case reopens automatically when GCS falls, so
+    a wrongly retained patient is found after SAFETY_NET_DETECTION_MIN
+    (half an interval on average, plus a missed check now and then, plus the
+    time to alert and decide) instead of MISSED_DETECTION_MIN.
+
 Run:  python simulate.py            (writes results/ and charts/)
 """
 
@@ -95,7 +102,8 @@ class Assumptions:
     system_accept: float = 0.90             # destination chosen with capacity
     specialist_sensitivity: float = 0.95
     specialist_specificity: float = 0.80
-    missed_detection_min: float = 120.0
+    missed_detection_min: float = 120.0     # found by chance, no safety net
+    safety_net_detection_min: float = 40.0  # 30-min re-checks + reopen
     # Common
     stabilise_min: float = 15.0             # minimum time at the first hospital
     patients: int = 1000
@@ -275,17 +283,23 @@ def summarise(out: Outcome, patients: int) -> dict:
     }
 
 
+ARMS = ("today", "rules_only", "refer_or_retain")
+
+
 def run(a: Assumptions, seed: int = 2027) -> dict:
-    """Mean and 5th-95th percentile across runs, for both scenarios."""
-    results = {"today": [], "refer_or_retain": []}
+    """Mean and 5th-95th percentile across runs, for all three arms."""
+    with_net = replace(a, missed_detection_min=a.safety_net_detection_min)
+    arms = (("today", today, a), ("rules_only", refer_or_retain, a),
+            ("refer_or_retain", refer_or_retain, with_net))
+    results = {name: [] for name in ARMS}
     for r in range(a.runs):
         rng_patients = random.Random(seed + r)
         patients = [make_patient(rng_patients, a) for _ in range(a.patients)]
-        for name, model in (("today", today), ("refer_or_retain", refer_or_retain)):
-            rng = random.Random(seed * 7 + r)   # same randomness for both arms
+        for name, model, assumptions in arms:
+            rng = random.Random(seed * 7 + r)   # same randomness for every arm
             out = Outcome()
             for p in patients:
-                model(p, rng, a, out)
+                model(p, rng, assumptions, out)
             results[name].append(summarise(out, a.patients))
 
     def band(rows: list[dict]) -> dict:
@@ -298,6 +312,7 @@ def run(a: Assumptions, seed: int = 2027) -> dict:
 
 
 SENSITIVITY = {
+    "safety_net_detection_min": [25, 40, 70],
     "p_defensive": [0.3, 0.5, 0.7],
     "hub_accept": [0.3, 0.5, 0.7],
     "p_no_reply": [0.1, 0.3, 0.5],
@@ -318,6 +333,8 @@ def main() -> None:
                 "parameter": name, "value": v,
                 "today_median_min": res["today"]["median_minutes_to_care"]["mean"],
                 "ror_median_min": res["refer_or_retain"]["median_minutes_to_care"]["mean"],
+                "today_p90_min": res["today"]["p90_minutes_to_care"]["mean"],
+                "ror_p90_min": res["refer_or_retain"]["p90_minutes_to_care"]["mean"],
                 "today_unnecessary": res["today"]["unnecessary_transfers_per_1000"]["mean"],
                 "ror_unnecessary":
                     res["refer_or_retain"]["unnecessary_transfers_per_1000"]["mean"],
@@ -367,20 +384,25 @@ def write_markdown(payload: dict) -> None:
         "Values are means with the 5th–95th percentile across runs. "
         "These are outputs of a model with stated assumptions, not field data.",
         "",
-        "| Measure | Today (simulated) | Refer-or-Retain (simulated) |",
-        "|---|---|---|",
+        "| Measure | Today | Rules + specialist, no safety net | "
+        "Refer-or-Retain with safety net |",
+        "|---|---|---|---|",
     ]
     for key, label, digits in ROWS:
         lines.append(f"| {label} | {fmt(res['today'][key], digits)} | "
+                     f"{fmt(res['rules_only'][key], digits)} | "
                      f"{fmt(res['refer_or_retain'][key], digits)} |")
     lines += ["", "## Sensitivity: how the result moves when assumptions change", "",
+              "Refer-or-Retain here means the full system, with the safety net.", "",
               "| Changed assumption | Value | Median min to care: today → RoR | "
+              "90th-percentile min: today → RoR | "
               "Unnecessary transfers /1000: today → RoR | Hops: today → RoR |",
-              "|---|---|---|---|---|"]
+              "|---|---|---|---|---|---|"]
     for s in payload["sensitivity"]:
         lines.append(
             f"| {s['parameter']} | {s['value']} | {s['today_median_min']:.0f} → "
-            f"{s['ror_median_min']:.0f} | {s['today_unnecessary']:.0f} → "
+            f"{s['ror_median_min']:.0f} | {s['today_p90_min']:.0f} → "
+            f"{s['ror_p90_min']:.0f} | {s['today_unnecessary']:.0f} → "
             f"{s['ror_unnecessary']:.0f} | {s['today_hops']:.2f} → {s['ror_hops']:.2f} |")
     lines += ["", "## Assumptions used", "", "| Assumption | Value |", "|---|---|"]
     lines += [f"| {k} | {v} |" for k, v in a.items()]

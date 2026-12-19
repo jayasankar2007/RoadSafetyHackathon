@@ -358,8 +358,10 @@ def get_case_timeline(
     ids |= set(db.scalars(select(Referral.id).where(
         Referral.case_id == case_id)).all())
     # Steps in one transaction share a timestamp; keep them in workflow order.
-    step_order = {"SPECIALIST_ALERTED": 0, "SPECIALIST_TIMEOUT": 1,
+    step_order = {"WATCH_CHECK": -2, "WATCH_ESCALATED": -1,
+                  "SPECIALIST_ALERTED": 0, "SPECIALIST_TIMEOUT": 1,
                   "SPECIALIST_DECISION": 2, "SPECIALIST_FALLBACK": 3,
+                  "WATCH_STARTED": 3, "WATCH_CLOSED": 4,
                   "REFERRAL_CREATED": 4, "REFERRAL_ACCEPTED": 5,
                   "REFERRAL_DECLINED": 5, "REFERRAL_DISPATCHED": 6,
                   "REFERRAL_ARRIVED": 7, "REFERRAL_COMPLETED": 8}
@@ -372,3 +374,119 @@ def get_case_timeline(
              "entity_type": e.entity_type, "entity_id": e.entity_id,
              "actor": names.get(e.actor_id), "details": e.details}
             for e in entries]
+
+
+# --------------------------------------------------------------------------
+# Safety net for retained patients
+# --------------------------------------------------------------------------
+
+def _watch_dict(w) -> dict | None:
+    if w is None:
+        return None
+    return {"id": w.id, "status": w.status, "reason": w.reason,
+            "interval_minutes": w.interval_minutes, "last_gcs": w.last_gcs,
+            "last_check_at": w.last_check_at, "next_due_at": w.next_due_at,
+            "checks_done": w.checks_done, "missed_alerts": w.missed_alerts,
+            "closed_reason": w.closed_reason, "created_at": w.created_at}
+
+
+@router.get("/cases/{case_id}/watch")
+def get_case_watch(
+    case_id: UUID,
+    db: Session = Depends(get_db),
+    current_user=Depends(require_roles("duty_doctor")),
+):
+    """The latest safety-net watch for this case (or null)."""
+    from app.consultations.models import RetainedWatch
+
+    try:
+        get_case(db, current_user.id, case_id)
+    except (ClinicalNotFound, ClinicalForbidden) as exc:
+        handle_error(exc)
+    return _watch_dict(db.scalar(
+        select(RetainedWatch).where(RetainedWatch.case_id == case_id)
+        .order_by(RetainedWatch.created_at.desc())))
+
+
+@router.post("/cases/{case_id}/watch/close")
+def stop_case_watch(
+    case_id: UUID,
+    db: Session = Depends(get_db),
+    current_user=Depends(require_roles("duty_doctor")),
+):
+    """Stop re-check reminders, e.g. the patient was discharged."""
+    from app.consultations.watch import close_watch
+
+    try:
+        get_case(db, current_user.id, case_id)
+    except (ClinicalNotFound, ClinicalForbidden) as exc:
+        handle_error(exc)
+    watch = close_watch(db, case_id, current_user.id,
+                        f"Stopped by {current_user.full_name}")
+    if watch is None:
+        raise HTTPException(status_code=404, detail="No active safety net.")
+    db.commit()
+    return _watch_dict(watch)
+
+
+@router.get("/cases/{case_id}/referral-letter")
+def download_referral_letter(
+    case_id: UUID,
+    db: Session = Depends(get_db),
+    current_user=Depends(require_roles("duty_doctor")),
+):
+    """One-page PDF referral record for this case."""
+    from datetime import datetime, timezone
+
+    from fastapi.responses import Response
+
+    from app.clinical.models import Patient
+    from app.consultations.letter import build_letter
+    from app.consultations.models import Consultation
+    from app.referrals.models import Referral
+
+    try:
+        case = get_case(db, current_user.id, case_id)
+    except (ClinicalNotFound, ClinicalForbidden) as exc:
+        handle_error(exc)
+    patient = db.get(Patient, case.patient_id)
+    origin = db.get(Hospital, case.originating_hospital_id)
+    decided = db.scalar(select(Consultation).where(
+        Consultation.case_id == case_id, Consultation.status == "responded")
+        .order_by(Consultation.responded_at.desc()))
+    decision = None
+    if decided:
+        dest = (db.get(Hospital, decided.destination_hospital_id)
+                if decided.destination_hospital_id else None)
+        decision = {
+            "surgeon": db.get(User, decided.assigned_to).full_name,
+            "decision": {"retain": "Retain here", "transfer": "Transfer",
+                         "send_resource": "Send resource"}[decided.decision],
+            "responded_at": decided.responded_at,
+            "destination": dest.name if dest else None,
+            "resource_type": decided.resource_type,
+            "instructions": decided.instructions,
+        }
+    referral = db.scalar(select(Referral).where(Referral.case_id == case_id)
+                         .order_by(Referral.created_at.desc()))
+    ref = None
+    if referral:
+        ref = {"to": db.get(Hospital, referral.receiving_hospital_id).name,
+               "status": referral.status,
+               "response": referral.receiving_hospital_response,
+               "reason": referral.referral_reason}
+    token = f"RR-{str(case.id)[:8].upper()}"
+    pdf = build_letter({
+        "case_token": token,
+        "patient": {"code": patient.patient_code,
+                    "age_years": patient.age_years, "sex": patient.sex},
+        "origin": origin.name, "mechanism": case.injury_mechanism,
+        "incident_at": case.incident_at,
+        "assessment": _latest_assessment(db, case_id),
+        "decision": decision, "referral": ref,
+        "timeline": get_case_timeline(case_id, db, current_user),
+        "doctor": current_user.full_name,
+        "generated_at": datetime.now(timezone.utc),
+    })
+    return Response(content=pdf, media_type="application/pdf", headers={
+        "Content-Disposition": f'inline; filename="referral-{token}.pdf"'})

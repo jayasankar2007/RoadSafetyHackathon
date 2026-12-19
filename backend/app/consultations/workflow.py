@@ -245,6 +245,17 @@ def decide(
         case.case_status = "open"
     else:
         case.case_status = "open"
+        from app.consultations.watch import start_watch
+        from app.decision_support.models import DecisionEvaluation
+
+        last = db.scalar(select(DecisionEvaluation).where(
+            DecisionEvaluation.case_id == case.id)
+            .order_by(DecisionEvaluation.created_at.desc()))
+        hi = (last.input_data or {}).get("head_injury") if last else None
+        last_gcs = (hi["gcs_eye"] + hi["gcs_verbal"] + hi["gcs_motor"]
+                    if hi else None)
+        start_watch(db, case.id, consultation.requested_by,
+                    "specialist_retain", last_gcs, now)
 
     alert_user(db, consultation.requested_by, "consultation_decision",
                f"Case {token}: {summary}",
@@ -278,6 +289,9 @@ def _create_referral(db: Session, case: ClinicalCase, origin: Hospital,
     )
     db.add(referral)
     db.flush()
+    from app.consultations.watch import close_watch
+    close_watch(db, case.id, created_by,
+                f"Transfer to {destination.name} requested", now)
     minutes = estimate_travel_minutes(origin, destination)
     staff = db.scalars(select(HospitalMembership.user_id).where(
         HospitalMembership.hospital_id == destination.id,

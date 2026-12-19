@@ -107,4 +107,15 @@ step("Case timeline (audit record)")
 for e in ok(doc.get(f"/consultations/cases/{case['id']}/timeline")):
     print(f"   {e['at'][11:19]}  {e['action']:<20} {e['actor']}")
 
+
+step("Doctor downloads the referral letter (PDF)")
+letter = doc.get(f"/consultations/cases/{case['id']}/referral-letter")
+if letter.status_code != 200 or letter.content[:4] != b"%PDF":
+    print("FAILED letter", letter.status_code, letter.text[:200])
+    sys.exit(1)
+path = f"referral-{case['id'][:8]}.pdf"
+with open(path, "wb") as fh:
+    fh.write(letter.content)
+print(f"   saved {path} ({len(letter.content) // 1024} KB)")
+
 print("\nAll steps completed.")

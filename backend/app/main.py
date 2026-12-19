@@ -22,18 +22,21 @@ logger = logging.getLogger("refer_or_retain")
 
 async def escalation_loop() -> None:
     """Every ESCALATION_CHECK_SECONDS, escalate unanswered specialist requests."""
+    from app.consultations.watch import process_overdue_watches
     from app.consultations.workflow import process_overdue
     from app.database.connection import SessionLocal
 
     def run_once() -> dict:
         with SessionLocal() as db:
-            return process_overdue(db)
+            result = process_overdue(db)
+            result.update(process_overdue_watches(db))
+            return result
 
     while True:
         await asyncio.sleep(settings.ESCALATION_CHECK_SECONDS)
         try:
             result = await asyncio.to_thread(run_once)
-            if result["timed_out"]:
+            if result["timed_out"] or result["overdue"]:
                 logger.info("Escalation check: %s", result)
         except Exception:  # keep the timer alive whatever happens
             logger.exception("Escalation check failed")
