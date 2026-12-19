@@ -3,6 +3,21 @@ from sqlalchemy.orm import Session
 
 from app.clinical.service import get_case
 from app.decision_support.models import DecisionRule, DecisionEvaluation
+from app.decision_support.engine import (
+    RULE_SET_VERSION,
+    CTStatus,
+    HeadInjuryInput,
+    PupilStatus,
+    assess,
+)
+
+
+def run_head_injury_rules(head_injury: dict) -> dict:
+    """Run the rule engine on a validated head-injury payload."""
+    data = dict(head_injury)
+    data["pupils"] = PupilStatus(data["pupils"])
+    data["ct_status"] = CTStatus(data.get("ct_status", "not_done"))
+    return assess(HeadInjuryInput(**data)).as_dict()
 
 
 def evaluate_case(
@@ -12,6 +27,7 @@ def evaluate_case(
     specialist_review_requested: bool,
     emergency_escalation_activated: bool,
     clinician_note: str | None,
+    head_injury: dict | None = None,
 ):
     # Verify that the clinician can access this case.
     get_case(db, case_id, user)
@@ -41,6 +57,21 @@ def evaluate_case(
         f"{rule.rule_code}:v{rule.version}"
         for rule in rules
     })
+
+    if head_injury is not None:
+        result = run_head_injury_rules(head_injury)
+        input_data["head_injury"] = head_injury
+        matched_rules.extend(
+            [r["code"] for r in result["reasons"]]
+            + [a["code"] for a in result["alerts"]]
+        )
+        actions.insert(0, {
+            "action_code": f"pathway_{result['pathway'].lower()}",
+            "rule_code": result["rule_set_version"],
+            "description": result["next_action"],
+            "assessment": result,
+        })
+        versions.append(RULE_SET_VERSION)
 
     evaluation = DecisionEvaluation(
         case_id=case_id,

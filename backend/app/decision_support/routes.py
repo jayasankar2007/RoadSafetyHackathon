@@ -8,10 +8,13 @@ from app.core.permissions import require_roles
 from app.decision_support.schemas import (
     DecisionEvaluationCreate,
     DecisionEvaluationResponse,
+    HeadInjuryAssessmentIn,
+    HeadInjuryAssessmentOut,
 )
 from app.decision_support.service import (
     evaluate_case,
     list_case_evaluations,
+    run_head_injury_rules,
 )
 from app.clinical.service import ClinicalNotFound, ClinicalForbidden
 
@@ -51,6 +54,10 @@ def evaluate_clinical_case(
             specialist_review_requested=payload.specialist_review_requested,
             emergency_escalation_activated=payload.emergency_escalation_activated,
             clinician_note=payload.clinician_note,
+            head_injury=(
+                payload.head_injury.model_dump()
+                if payload.head_injury is not None else None
+            ),
         )
     except (ClinicalNotFound, ClinicalForbidden) as exc:
         handle_error(exc)
@@ -69,3 +76,15 @@ def get_clinical_case_evaluations(
         return list_case_evaluations(db, case_id, current_user)
     except (ClinicalNotFound, ClinicalForbidden) as exc:
         handle_error(exc)
+
+
+@router.post(
+    "/assess",
+    response_model=HeadInjuryAssessmentOut,
+)
+def preview_head_injury_assessment(
+    payload: HeadInjuryAssessmentIn,
+    current_user=Depends(require_roles("duty_doctor", "neurosurgeon")),
+):
+    """Run the head-injury rules without saving anything (live preview)."""
+    return run_head_injury_rules(payload.model_dump())
