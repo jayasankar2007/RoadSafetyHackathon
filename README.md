@@ -1,0 +1,172 @@
+# Refer-or-Retain
+
+**A specialist decision before the patient moves.**
+
+IIT Madras CoERS Road Safety Hackathon 2027 · **Theme 3: Emergency Care that Saves Crash Victims**
+Road users protected: crash victims with head injuries, mostly two-wheeler riders and pedestrians, first seen at district and taluk hospitals without a neurosurgeon.
+
+> Hackathon prototype. All patients, staff and hospitals in this repository are **synthetic**. The clinical rules are **demonstration rules based on published criteria, not clinically validated**. Refer-or-Retain is decision support only: the treating doctor decides, and it must never delay emergency treatment.
+
+| Duty doctor: live rule preview | Neurosurgeon: three-button decision (phone) | Case timeline |
+|---|---|---|
+| ![New case](docs/screenshots/02_new_case_preview.png) | ![Specialist card](docs/screenshots/05_specialist_card_mobile.png) | ![Timeline](docs/screenshots/08_case_timeline.png) |
+
+---
+
+## 1. Problem
+
+Head-injured crash victims lose hours being passed between hospitals, not on the road.
+
+- A Karnataka registry of head-injury patients reported a **median of 437 minutes** to specialist care, with **95%** of patients caught in referral loops ("clinical bouncing"). *(NIMHANS registry, as reported in Deccan Herald, July 2026.)*
+- PGIMS Rohtak reported that **over 70%** of the 300+ patients referred to it each month could have been treated at the referring hospital (all conditions, not only head injury). *(The Tribune, September 2025.)*
+- Tamil Nadu's own trauma registry evaluation found **no standard referral criteria** and poor coordination between peripheral and tertiary hospitals. *(Evaluation of Trauma Registry in Government Health Facilities in Tamil Nadu, IIT Madras / TNHSRP, 2025.)*
+
+**The person under pressure:** a lone duty doctor at a small hospital at night, facing a head injury they cannot treat. They cannot tell whether the patient truly needs a neurosurgeon, so they refer "to be safe". Hubs fill with patients who did not need them and start refusing those who do. The doctor is blamed for referring and blamed for not referring.
+
+## 2. Solution
+
+Refer-or-Retain gets the duty doctor a neurosurgeon's decision within minutes, **before** anyone moves:
+
+1. **Rule engine** (GCS bands + Canadian CT Head Rule) suggests one of four pathways with plain-language reasons: *Transfer now*, *Specialist review*, *CT required*, *Retain and observe*.
+2. **Automatic specialist selection.** On-call neurosurgeons are ranked by travel time (40%), their hospital's capacity (30%), current workload (20%) and response history (10%). Critical cases go to the **top three at once; the first reply wins**.
+3. **One-tap decision** on a phone: **Retain** (with instructions), **Transfer** (to a named hospital, which is alerted immediately), or **Send resource** (blood, remote guidance, specialist visit).
+4. **Escalation.** No reply within 10 minutes alerts the next surgeon. After two rounds with no reply, the case automatically goes to the nearest neurosurgical hub, so silence never strands a patient.
+5. **Time-stamped record** of every step, which protects the doctor who made the call.
+
+## 3. What is real and what is simulated
+
+| Real (working code in this repo) | Simulated (cannot be real before submission) |
+|---|---|
+| Web app for 4 roles, login, role-based access | Patients: synthetic only (no ethics approval for real data) |
+| Rule engine with 33 behaviour tests | TAEI registry format: not public; not integrated yet |
+| Ranking, broadcast, 10-minute escalation, hub fallback | Hospitals: 4 "Demo" hospitals at approximate town coordinates |
+| Referral lifecycle: request, accept, dispatch, arrival | Live hospital capacity: entered by hand on the capacity screen |
+| Audit timeline for every case | Travel times: straight-line estimate, not live traffic |
+| Real phone alerts through a Telegram bot (optional) | Clinical validation: not done; needs doctors and real cases |
+
+## 4. How it works
+
+```
+Duty doctor ──► Rule engine ──► pathway + reasons
+     │
+     └─► Request specialist ──► ranking ──► alert top 1 (or top 3 if critical)
+                                               │
+                     no reply in 10 min ◄──────┤
+                     └─► next surgeon ... ──► after 2 rounds: nearest hub
+                                               │
+                   Retain / Transfer / Send resource
+                                               │
+                     Transfer ─► referral ─► receiving hospital accepts
+                                               └─► dispatch ─► arrival ─► handover
+```
+
+- **Backend:** Python, FastAPI, PostgreSQL, SQLAlchemy, Alembic, JWT + Argon2 (`backend/`)
+- **Frontend:** React, Vite, React Router, Axios; mobile-first; Tamil/English toggle (`frontend/`)
+- Key code: `backend/app/decision_support/engine.py` (rules), `backend/app/consultations/ranking.py` (ranking), `backend/app/consultations/workflow.py` (decision, escalation, fallback)
+
+## 5. Run it
+
+### Option A: manual (tested)
+
+Needs Python 3.11+, Node 20+ and PostgreSQL 14+.
+
+```bash
+git clone https://github.com/jayasankar2007/RoadSafetyHackathon.git
+cd RoadSafetyHackathon
+
+# Backend
+cd backend
+python -m venv .venv
+.venv\Scripts\activate            # Windows  (macOS/Linux: source .venv/bin/activate)
+pip install -r requirements.txt
+copy .env.example .env            # macOS/Linux: cp .env.example .env
+# edit .env: set DB_PASSWORD and SECRET_KEY
+createdb -U postgres refer_or_retain
+alembic upgrade head
+python -m app.demo.seed_demo      # synthetic demo data
+uvicorn app.main:app --reload     # http://127.0.0.1:8000/docs
+
+# Frontend (new terminal)
+cd frontend
+npm install
+npm run dev                       # http://localhost:5173
+```
+
+Sign in with any demo account; the password is **Demo@1234**. The login page has one-tap buttons for each role.
+
+| Role | Email |
+|---|---|
+| Duty doctor (Sriperumbudur, no CT) | doctor@demo.ror |
+| Neurosurgeon (Chengalpattu) | neuro1@demo.ror |
+| Neurosurgeon (Chennai) | neuro2@demo.ror, neuro3@demo.ror |
+| Receiving hospital | hub1@demo.ror (Chengalpattu), hub2@demo.ror (Chennai) |
+| District coordinator | coordinator@demo.ror |
+
+### Option B: Docker
+
+```bash
+docker compose up --build         # then open http://localhost:5173
+```
+
+*The Docker setup has not yet been tested end to end; use Option A if it fails.*
+
+### Real phone alerts (optional)
+
+Create a bot with Telegram's @BotFather, put the token in `TELEGRAM_BOT_TOKEN` in `backend/.env`, get your chat id, set `DEMO_TELEGRAM_CHAT_ID`, and re-run `python -m app.demo.seed_demo`. Neurosurgeon alerts then arrive on that phone. Alerts carry a case token and link, never patient-identifying details.
+
+## 6. Results
+
+**What is demonstrated (all on synthetic data):**
+
+- **61 automated backend tests pass**: 33 rule-engine scenarios, 18 access-control tests, and 10 end-to-end workflow tests on a real PostgreSQL database (ranking, broadcast, first-reply-wins, transfer creating a referral, escalation, hub fallback).
+- **`backend/scripts/demo_walkthrough.py`** drives one complete case through every role over the live API.
+- **`frontend/e2e/ui_e2e.py`** clicks through the same case in a real browser, as each role, with no console errors.
+
+Example synthetic run: a 27-year-old rider, GCS 8 with one unreactive pupil, at a taluk hospital without CT. The rules return *Transfer now*; three neurosurgeons are alerted at once; the first replies "Transfer to Chengalpattu" (estimated 48 min); the hub accepts; the ambulance is dispatched; every step appears in the timeline.
+
+**Impact on real patients has not been measured.** That needs a pilot (see Roadmap). A district-level simulation of referral delays is in progress and will be labelled as simulated.
+
+### Known failure cases and limits
+
+- **Rules are not clinically validated.** They follow published criteria but need review and approval by clinicians before any real use.
+- **No network at the hospital:** the web app needs data. Telegram alerts fail without data; SMS fallback is designed but not built.
+- **Hub fallback ignores capacity:** it picks the nearest neurosurgical hub even if that hub has no ICU bed.
+- **Declined transfers are not re-routed automatically:** the doctor must ask again.
+- **Travel times are straight-line estimates** (road factor 1.3 at 50 km/h), not live traffic; night, rain and rural roads will be slower.
+- **Capacity is only as good as manual updates.** A stale "CT working" flag misleads the ranking.
+- **Neurosurgeon behaviour is assumed:** the system assumes on-call surgeons will respond to alerts; this is untested.
+- **Legal responsibility for remote advice** needs a state protocol.
+
+## 7. Feasibility and rough cost
+
+- **Who deploys it:** the Tamil Nadu Commissionerate of Trauma Care / TAEI, district by district.
+- **What it needs:** no new hardware. Doctors and surgeons use their existing phones; one small server per state or region.
+- **Rough running cost for a one-district pilot** *(estimates, check current provider pricing)*: a small cloud server, roughly ₹2,000–4,000 per month; Telegram alerts are free; an optional SMS gateway on an Android phone with a SIM plan, a few hundred rupees per month.
+- **To run after a pilot:** an on-call neurosurgeon roster per district, a referral protocol approved by clinicians, and staff to keep hospital capacity updated.
+
+## 8. Roadmap
+
+1. Clinician review of the rules; replace demo thresholds with an approved protocol.
+2. SMS-first alerts and offline case entry for low-network hospitals.
+3. TAEI registry export once the official format is available.
+4. Capacity-aware hub fallback and automatic re-routing after a decline.
+5. One-district pilot measured with TAEI's own data: hospital hops per patient, minutes to definitive care, unnecessary transfers.
+
+## 9. Team
+
+| Member | Role |
+|---|---|
+| Jayasankar Gnanadesigan | *(fill in)* |
+| Madhumithra P | *(fill in)* |
+
+## 10. Links
+
+- Demo video: *(add link)*
+- Pitch deck: *(add link)*
+
+## Credits and data sources
+
+- Canadian CT Head Rule: Stiell IG et al., *The Lancet*, 2001.
+- Glasgow Coma Scale severity bands: standard clinical convention.
+- Map coordinates for demo hospitals are approximate town locations, not real hospital records.
+- Open-source libraries: FastAPI, SQLAlchemy, Alembic, Pydantic, React, Vite, React Router, Axios, Playwright (testing).

@@ -43,16 +43,19 @@ The backend provides a centralized system for clinical case management, speciali
 - Case status management.
 
 ### 4. Clinical Decision Support
-- Configurable decision rules.
+- Head-injury rule engine: GCS severity bands and the Canadian CT Head Rule
+  (demonstration rules, not clinically validated).
+- Live assessment preview and stored, versioned evaluations.
 - Clinician-entered specialist-review requests.
 - Emergency-escalation workflow flags.
 - Decision evaluation recording and retrieval.
 
 ### 5. Specialist Consultation
-- Consultation request creation.
-- Neurosurgeon assignment.
-- Specialist response submission.
-- Consultation history retrieval.
+- Automatic ranking of on-call neurosurgeons (travel, capacity, workload, response).
+- Broadcast to the top three for critical cases; first reply wins.
+- Three-way decision: Retain, Transfer, Send resource.
+- Escalation after 10 minutes and fallback to the nearest neurosurgical hub.
+- On-call roster and availability; optional Telegram alerts.
 
 ### 6. Referral Management
 - Referral creation and tracking.
@@ -138,8 +141,8 @@ backend/
 **1. Clone the repository**
 
 ```bash
-git clone https://github.com/madhumithra13052008-crypto/REFER-OR-RETAIN.git
-cd REFER-OR-RETAIN/backend
+git clone https://github.com/jayasankar2007/RoadSafetyHackathon.git
+cd RoadSafetyHackathon/backend
 ```
 
 **2. Create a virtual environment**
@@ -165,7 +168,13 @@ Create a `.env` file using `.env.example` and configure the PostgreSQL connectio
 alembic upgrade head
 ```
 
-**6. Start the application**
+**6. Load synthetic demo data (optional)**
+
+```bash
+python -m app.demo.seed_demo
+```
+
+**7. Start the application**
 
 ```bash
 uvicorn app.main:app --reload
@@ -177,16 +186,13 @@ uvicorn app.main:app --reload
 
 Automated testing is implemented using Pytest and FastAPI TestClient.
 
-**18 automated test cases successfully passed**, covering:
+**61 automated tests pass**:
 
-- Health checks
-- Authentication
-- Role-based permissions
-- Clinical cases
-- Decision support
-- Consultations
-- Referrals
-- Offline synchronization
+- 18 health, authentication and role-based access tests across all modules
+- 33 head-injury rule-engine scenarios (`tests/test_rule_engine.py`)
+- 10 end-to-end specialist-workflow tests on a real PostgreSQL database
+  (`tests/test_workflow_integration.py`). These delete all data, so they run
+  only when `DB_NAME` contains `test`; otherwise they are skipped.
 
 Major referral lifecycle operations have also been manually verified using Swagger UI with synthetic test data.
 
