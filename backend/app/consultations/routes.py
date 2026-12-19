@@ -263,3 +263,105 @@ def set_my_availability(
     db.commit()
     return {"updated_shifts": len(shifts),
             "is_available": payload.is_available}
+
+
+# --------------------------------------------------------------------------
+# Read models for the screens: case card and timeline
+# --------------------------------------------------------------------------
+
+def _latest_assessment(db: Session, case_id: UUID) -> dict | None:
+    from app.decision_support.models import DecisionEvaluation
+
+    evaluation = db.scalar(
+        select(DecisionEvaluation)
+        .where(DecisionEvaluation.case_id == case_id)
+        .order_by(DecisionEvaluation.created_at.desc()))
+    if evaluation is None:
+        return None
+    result = next((a.get("assessment") for a in evaluation.actions
+                   if isinstance(a, dict) and a.get("assessment")), None)
+    return {"input": evaluation.input_data.get("head_injury"),
+            "result": result, "note": evaluation.clinician_note,
+            "created_at": evaluation.created_at}
+
+
+def _hospital_brief(h: Hospital | None) -> dict | None:
+    if h is None:
+        return None
+    return {"id": h.id, "name": h.name, "has_neurosurgeon": h.has_neurosurgeon,
+            "ct_available": h.ct_available, "ot_available": h.ot_available,
+            "icu_beds_available": h.icu_beds_available,
+            "latitude": h.latitude, "longitude": h.longitude}
+
+
+@router.get("/{consultation_id}/details")
+def get_consultation_details(
+    consultation_id: UUID,
+    db: Session = Depends(get_db),
+    current_user=Depends(require_roles("neurosurgeon", "duty_doctor")),
+):
+    """Everything the neurosurgeon's case card needs, in one call."""
+    from app.clinical.models import ClinicalCase, Patient
+    from app.consultations.models import Consultation
+    from app.consultations.ranking import estimate_travel_minutes
+
+    c = db.get(Consultation, consultation_id)
+    if c is None:
+        raise HTTPException(status_code=404, detail="Consultation not found.")
+    if current_user.id not in (c.assigned_to, c.requested_by):
+        raise HTTPException(status_code=403,
+                            detail="You are not part of this consultation.")
+    case = db.get(ClinicalCase, c.case_id)
+    patient = db.get(Patient, case.patient_id)
+    origin = db.get(Hospital, case.originating_hospital_id)
+    requester = db.get(User, c.requested_by)
+    hubs = db.scalars(select(Hospital).where(
+        Hospital.is_active.is_(True), Hospital.id != origin.id)).all()
+    destinations = sorted(
+        ({**_hospital_brief(h),
+          "travel_minutes": round(estimate_travel_minutes(origin, h))}
+         for h in hubs),
+        key=lambda d: (not d["has_neurosurgeon"], d["travel_minutes"]))
+    return {
+        "consultation": ConsultationResponse.model_validate(c),
+        "case": {"id": case.id, "status": case.case_status,
+                 "injury_mechanism": case.injury_mechanism,
+                 "clinical_summary": case.clinical_summary,
+                 "incident_at": case.incident_at, "created_at": case.created_at},
+        "patient": {"code": patient.patient_code, "age_years": patient.age_years,
+                    "sex": patient.sex},
+        "origin_hospital": _hospital_brief(origin),
+        "requested_by": {"id": requester.id, "full_name": requester.full_name},
+        "assessment": _latest_assessment(db, case.id),
+        "destinations": destinations,
+    }
+
+
+@router.get("/cases/{case_id}/timeline")
+def get_case_timeline(
+    case_id: UUID,
+    db: Session = Depends(get_db),
+    current_user=Depends(require_roles("duty_doctor")),
+):
+    """Time-stamped record of every step for one case (the legal record)."""
+    from app.audit.models import AuditLog
+    from app.consultations.models import Consultation
+    from app.referrals.models import Referral
+
+    try:
+        get_case(db, current_user.id, case_id)
+    except (ClinicalNotFound, ClinicalForbidden) as exc:
+        handle_error(exc)
+    ids = {case_id}
+    ids |= set(db.scalars(select(Consultation.id).where(
+        Consultation.case_id == case_id)).all())
+    ids |= set(db.scalars(select(Referral.id).where(
+        Referral.case_id == case_id)).all())
+    entries = db.scalars(select(AuditLog).where(AuditLog.entity_id.in_(ids))
+                         .order_by(AuditLog.created_at)).all()
+    names = {u.id: u.full_name for u in db.scalars(select(User).where(
+        User.id.in_({e.actor_id for e in entries}))).all()} if entries else {}
+    return [{"at": e.created_at, "action": e.action,
+             "entity_type": e.entity_type, "entity_id": e.entity_id,
+             "actor": names.get(e.actor_id), "details": e.details}
+            for e in entries]

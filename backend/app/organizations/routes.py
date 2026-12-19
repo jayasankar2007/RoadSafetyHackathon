@@ -161,3 +161,22 @@ def update_hospital_capacity(
     db.commit()
     db.refresh(hospital)
     return hospital
+
+
+@router.get("/my-hospitals", response_model=list[HospitalResponse])
+def get_my_hospitals(
+    db: Session = Depends(get_db),
+    current_user=Depends(require_roles(
+        "admin", "district_coordinator", "duty_doctor", "neurosurgeon",
+        "receiving_hospital")),
+):
+    """Hospitals where the signed-in user is an active member."""
+    from sqlalchemy import select
+
+    from app.organizations.models import Hospital, HospitalMembership
+
+    return db.scalars(
+        select(Hospital).join(
+            HospitalMembership, HospitalMembership.hospital_id == Hospital.id)
+        .where(HospitalMembership.user_id == current_user.id,
+               HospitalMembership.is_active.is_(True))).all()
