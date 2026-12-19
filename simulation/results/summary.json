@@ -1,0 +1,264 @@
+{
+  "label": "SIMULATED - model with stated assumptions, not field data",
+  "assumptions": {
+    "share_mild": 0.8,
+    "share_moderate": 0.1,
+    "share_severe": 0.1,
+    "need_mild_low_risk": 0.005,
+    "need_mild_risk": 0.05,
+    "need_moderate": 0.35,
+    "need_severe": 0.7,
+    "share_mild_with_risk": 0.4,
+    "p_defensive": 0.5,
+    "hub_accept": 0.5,
+    "call_minutes": 25.0,
+    "p_send_unannounced": 0.4,
+    "hold_on_refusal_min": 60.0,
+    "p_no_reply": 0.3,
+    "system_accept": 0.9,
+    "specialist_sensitivity": 0.95,
+    "specialist_specificity": 0.8,
+    "missed_detection_min": 120.0,
+    "stabilise_min": 15.0,
+    "patients": 1000,
+    "runs": 30
+  },
+  "result": {
+    "today": {
+      "transfers_per_1000": {
+        "mean": 568.0666666666667,
+        "p5": 542.9,
+        "p95": 589.75
+      },
+      "unnecessary_transfers_per_1000": {
+        "mean": 442.6333333333333,
+        "p5": 406.0,
+        "p95": 473.0
+      },
+      "share_of_transfers_unnecessary": {
+        "mean": 0.7789759701833513,
+        "p5": 0.7417003421765431,
+        "p95": 0.8133117611630076
+      },
+      "bounced_per_1000": {
+        "mean": 158.6,
+        "p5": 140.8,
+        "p95": 176.39999999999998
+      },
+      "mean_hops_per_transfer": {
+        "mean": 1.2791236684113014,
+        "p5": 1.2530296229802513,
+        "p95": 1.3082505289577864
+      },
+      "median_minutes_to_care": {
+        "mean": 106.89370699734272,
+        "p5": 96.89571116403496,
+        "p95": 121.23067394171674
+      },
+      "p90_minutes_to_care": {
+        "mean": 216.89400344993595,
+        "p5": 211.57033196473301,
+        "p95": 251.0863425908148
+      },
+      "surgeon_alerts_per_1000": {
+        "mean": 0.0,
+        "p5": 0.0,
+        "p95": 0.0
+      },
+      "fallbacks_per_1000": {
+        "mean": 0.0,
+        "p5": 0.0,
+        "p95": 0.0
+      },
+      "missed_by_rules_per_1000": {
+        "mean": 0.0,
+        "p5": 0.0,
+        "p95": 0.0
+      },
+      "patients_needing_surgery": {
+        "mean": 125.43333333333334,
+        "p5": 108.6,
+        "p95": 146.29999999999998
+      }
+    },
+    "refer_or_retain": {
+      "transfers_per_1000": {
+        "mean": 236.8,
+        "p5": 211.25,
+        "p95": 261.1
+      },
+      "unnecessary_transfers_per_1000": {
+        "mean": 111.36666666666666,
+        "p5": 97.8,
+        "p95": 125.55
+      },
+      "share_of_transfers_unnecessary": {
+        "mean": 0.4707821394888121,
+        "p5": 0.42952740983083304,
+        "p95": 0.5257519616390584
+      },
+      "bounced_per_1000": {
+        "mean": 23.066666666666666,
+        "p5": 14.45,
+        "p95": 29.64999999999999
+      },
+      "mean_hops_per_transfer": {
+        "mean": 1.0973810334585266,
+        "p5": 1.0626219994724346,
+        "p95": 1.1221398305084744
+      },
+      "median_minutes_to_care": {
+        "mean": 67.49284068930089,
+        "p5": 67.49284068930089,
+        "p95": 67.49284068930089
+      },
+      "p90_minutes_to_care": {
+        "mean": 189.59304404356314,
+        "p5": 117.39633002440742,
+        "p95": 207.0492098830441
+      },
+      "surgeon_alerts_per_1000": {
+        "mean": 882.0333333333333,
+        "p5": 839.0,
+        "p95": 926.0
+      },
+      "fallbacks_per_1000": {
+        "mean": 12.533333333333333,
+        "p5": 7.45,
+        "p95": 18.099999999999994
+      },
+      "missed_by_rules_per_1000": {
+        "mean": 2.7,
+        "p5": 0.0,
+        "p95": 6.549999999999997
+      },
+      "patients_needing_surgery": {
+        "mean": 125.43333333333334,
+        "p5": 108.6,
+        "p95": 146.29999999999998
+      }
+    }
+  },
+  "sensitivity": [
+    {
+      "parameter": "p_defensive",
+      "value": 0.3,
+      "today_median_min": 103.41923159934558,
+      "ror_median_min": 67.49284068930089,
+      "today_unnecessary": 262.1333333333333,
+      "ror_unnecessary": 111.36666666666666,
+      "today_hops": 1.2815905664466551,
+      "ror_hops": 1.0973810334585266
+    },
+    {
+      "parameter": "p_defensive",
+      "value": 0.5,
+      "today_median_min": 106.89370699734272,
+      "ror_median_min": 67.49284068930089,
+      "today_unnecessary": 442.6333333333333,
+      "ror_unnecessary": 111.36666666666666,
+      "today_hops": 1.2791236684113014,
+      "ror_hops": 1.0973810334585266
+    },
+    {
+      "parameter": "p_defensive",
+      "value": 0.7,
+      "today_median_min": 103.49743296563805,
+      "ror_median_min": 67.49284068930089,
+      "today_unnecessary": 618.7,
+      "ror_unnecessary": 111.36666666666666,
+      "today_hops": 1.2759666049598721,
+      "ror_hops": 1.0973810334585266
+    },
+    {
+      "parameter": "hub_accept",
+      "value": 0.3,
+      "today_median_min": 178.32986380452732,
+      "ror_median_min": 67.49284068930089,
+      "today_unnecessary": 436.1333333333333,
+      "ror_unnecessary": 111.36666666666666,
+      "today_hops": 1.4861456563565474,
+      "ror_hops": 1.0973810334585266
+    },
+    {
+      "parameter": "hub_accept",
+      "value": 0.5,
+      "today_median_min": 106.89370699734272,
+      "ror_median_min": 67.49284068930089,
+      "today_unnecessary": 442.6333333333333,
+      "ror_unnecessary": 111.36666666666666,
+      "today_hops": 1.2791236684113014,
+      "ror_hops": 1.0973810334585266
+    },
+    {
+      "parameter": "hub_accept",
+      "value": 0.7,
+      "today_median_min": 90.08280235596031,
+      "ror_median_min": 67.49284068930089,
+      "today_unnecessary": 435.76666666666665,
+      "ror_unnecessary": 111.36666666666666,
+      "today_hops": 1.1373258550820562,
+      "ror_hops": 1.0973810334585266
+    },
+    {
+      "parameter": "p_no_reply",
+      "value": 0.1,
+      "today_median_min": 106.89370699734272,
+      "ror_median_min": 67.34213661991126,
+      "today_unnecessary": 442.6333333333333,
+      "ror_unnecessary": 103.46666666666667,
+      "today_hops": 1.2791236684113014,
+      "ror_hops": 1.0937002993939828
+    },
+    {
+      "parameter": "p_no_reply",
+      "value": 0.3,
+      "today_median_min": 106.89370699734272,
+      "ror_median_min": 67.49284068930089,
+      "today_unnecessary": 442.6333333333333,
+      "ror_unnecessary": 111.36666666666666,
+      "today_hops": 1.2791236684113014,
+      "ror_hops": 1.0973810334585266
+    },
+    {
+      "parameter": "p_no_reply",
+      "value": 0.5,
+      "today_median_min": 106.89370699734272,
+      "ror_median_min": 67.49284068930089,
+      "today_unnecessary": 442.6333333333333,
+      "ror_unnecessary": 137.1,
+      "today_hops": 1.2791236684113014,
+      "ror_hops": 1.0997369280048803
+    },
+    {
+      "parameter": "specialist_specificity",
+      "value": 0.6,
+      "today_median_min": 106.89370699734272,
+      "ror_median_min": 67.35363739716902,
+      "today_unnecessary": 442.6333333333333,
+      "ror_unnecessary": 183.56666666666666,
+      "today_hops": 1.2791236684113014,
+      "ror_hops": 1.0980589928647861
+    },
+    {
+      "parameter": "specialist_specificity",
+      "value": 0.8,
+      "today_median_min": 106.89370699734272,
+      "ror_median_min": 67.49284068930089,
+      "today_unnecessary": 442.6333333333333,
+      "ror_unnecessary": 111.36666666666666,
+      "today_hops": 1.2791236684113014,
+      "ror_hops": 1.0973810334585266
+    },
+    {
+      "parameter": "specialist_specificity",
+      "value": 0.9,
+      "today_median_min": 106.89370699734272,
+      "ror_median_min": 67.37879603157876,
+      "today_unnecessary": 442.6333333333333,
+      "ror_unnecessary": 75.4,
+      "today_hops": 1.2791236684113014,
+      "ror_hops": 1.0975751258291375
+    }
+  ]
+}

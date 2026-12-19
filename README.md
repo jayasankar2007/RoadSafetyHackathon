@@ -124,7 +124,24 @@ Create a bot with Telegram's @BotFather, put the token in `TELEGRAM_BOT_TOKEN` i
 
 Example synthetic run: a 27-year-old rider, GCS 8 with one unreactive pupil, at a taluk hospital without CT. The rules return *Transfer now*; three neurosurgeons are alerted at once; the first replies "Transfer to Chengalpattu" (estimated 48 min); the hub accepts; the ambulance is dispatched; every step appears in the timeline.
 
-**Impact on real patients has not been measured.** That needs a pilot (see Roadmap). A district-level simulation of referral delays is in progress and will be labelled as simulated.
+**Impact on real patients has not been measured.** That needs a pilot (see Roadmap). What we have is a **simulation** (`simulation/`) of 1,000 head-injury patients per run, 30 runs, on the same demo hospitals:
+
+![Simulated impact](simulation/charts/impact_simulated.png)
+
+| Measure (SIMULATED, mean and 5th–95th percentile) | Today | Refer-or-Retain |
+|---|---|---|
+| Median minutes to definitive care, patients needing surgery | 107 (97–121) | 67 (67–67) |
+| 90th-percentile minutes to definitive care | 217 (212–251) | 190 (117–207) |
+| Unnecessary transfers per 1,000 patients | 443 (406–473) | 111 (98–126) |
+| Patients bounced (extra hospital hop) per 1,000 | 159 (141–176) | 23 (14–30) |
+| Neurosurgeon alerts per 1,000 patients | 0 | 882 (839–926) |
+| Needed surgery but marked low-risk by the rules, per 1,000 | 0 | 2.7 (0–6.5) |
+
+How to read it:
+- **The gain comes from fewer bounces and fewer unnecessary transfers**, not faster driving. It holds across every assumption we varied: the median time to care for patients needing surgery stays at 67 minutes against 90–178 minutes for today's practice ([sensitivity table](simulation/results/summary.md)).
+- **The cost is surgeon workload:** about 0.9 alerts per head-injury patient in this model, which overstates it because every mild case with a risk factor is sent to the surgeon.
+- **The tail barely improves** (90th percentile 217 → 190 minutes): patients the rules or the surgeon wrongly keep are found late. That is the main safety risk to test in a pilot.
+- Every input is an assumption listed in `simulation/simulate.py`; today's practice is modelled generously (doctors never miss a patient who needs surgery).
 
 ### Known failure cases and limits
 
