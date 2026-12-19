@@ -1,128 +1,205 @@
-# Refer-or-Retain – Backend
+# Refer-or-Retain | Backend
 
-## Project Overview
-Refer-or-Retain is an emergency-care decision-support system designed to help coordinate specialist consultation and patient transfer decisions for road-accident victims.
+### Connecting Hospitals. Coordinating Emergency Care.
 
-The backend manages patient case information, clinical decision-support rules, specialist availability, hospital coordination, notifications, and audit records.
+**IIT Madras CoERS Road Safety Hackathon 2027**  
+**Theme 3: Emergency Care that Saves Crash Victims**
+
+## About the Project
+
+Refer-or-Retain is a hospital referral coordination and clinical decision-support platform designed to support emergency head-injury case management and improve communication between referring hospitals, neurosurgeons, receiving hospitals, and district coordinators.
+
+The backend provides a centralized system for clinical case management, specialist consultations, referral coordination, notifications, and activity tracking.
 
 ## Technology Stack
-- Python
-- FastAPI
-- PostgreSQL
-- SQLAlchemy
-- Pydantic
-- REST APIs
 
-## Backend Responsibilities
+- **Language:** Python
+- **Framework:** FastAPI
+- **Database:** PostgreSQL
+- **ORM:** SQLAlchemy
+- **Migrations:** Alembic
+- **Validation:** Pydantic
+- **Authentication:** JWT and Argon2id
+- **API Documentation:** Swagger / OpenAPI
+- **Testing:** Pytest
 
-1. **Authentication and Role Management**
-   - Login and authentication.
-   - Role-based access for doctors, neurosurgeons, receiving hospitals, and administrators.
+## Implemented Features
 
-2. **Patient Case Management**
-   - Create and manage emergency cases.
-   - Store patient details and clinical observations.
-   - Maintain case status and timestamps.
+### 1. Authentication and Authorization
+- JWT-based authentication.
+- Secure password hashing.
+- Role-based access control.
+- Five user roles: Duty Doctor, Neurosurgeon, Receiving Hospital, District Coordinator, and Admin.
 
-3. **Clinical Decision Support**
-   - Implement the applicable Canadian CT Head Rule.
-   - Support Glasgow Coma Scale (GCS) recording and classification.
-   - Display rule-based assessment results for authorized medical professionals.
+### 2. Hospital and District Management
+- Hospital and district registration.
+- Hospital and district membership management.
+- Organizational access control.
 
-4. **CT Scan Management**
-   - Handle CT image uploads.
-   - Store image references and related case information.
+### 3. Patient and Clinical Case Management
+- Patient record creation.
+- Clinical case creation and retrieval.
+- Clinical observation recording.
+- Case status management.
 
-5. **Neurosurgeon Coordination**
-   - Retrieve available specialists.
-   - Rank specialists using defined criteria.
-   - Broadcast consultation requests.
-   - Track responses and escalation timers.
+### 4. Clinical Decision Support
+- Configurable decision rules.
+- Clinician-entered specialist-review requests.
+- Emergency-escalation workflow flags.
+- Decision evaluation recording and retrieval.
 
-6. **Hospital Coordination**
-   - Maintain receiving-hospital information.
-   - Record manually updated resource availability.
-   - Support transfer coordination.
+### 5. Specialist Consultation
+- Consultation request creation.
+- Neurosurgeon assignment.
+- Specialist response submission.
+- Consultation history retrieval.
 
-7. **Notifications**
-   - Manage Telegram and browser notification integrations.
-   - Track notification status and escalation events.
+### 6. Referral Management
+- Referral creation and tracking.
+- Incoming and outgoing referrals.
+- Acceptance and decline management.
+- Dispatch and arrival tracking.
+- Referral completion.
 
-8. **Audit Logging**
-   - Record important system actions with timestamps.
-   - Maintain traceability of case updates and transfer decisions.
+### 7. Notification System
+- In-app notifications.
+- User-specific notification retrieval.
+- Read and unread status management.
+- Referral-related notifications.
 
-9. **Routing and Data Export**
-   - Support hospital-location and route information.
-   - Generate case reports and structured exports.
+### 8. Offline Synchronization API
+- Batch operation submission.
+- Idempotency-key support.
+- Duplicate operation detection.
+- Conflict handling.
+- Synchronization status retrieval.
 
-## API Endpoints – Planned
+### 9. Audit Logging
+- Referral lifecycle activity tracking.
+- User action recording.
+- Administrative audit-log retrieval.
 
-| Method | Endpoint | Purpose |
-|---|---|---|
-| POST | `/auth/login` | User login |
-| GET | `/auth/me` | Current user details |
-| POST | `/cases` | Create a case |
-| GET | `/cases` | Retrieve cases |
-| POST | `/cases/{id}/assessment` | Save assessment |
-| POST | `/cases/{id}/ct-upload` | Upload CT images |
-| GET | `/surgeons` | Retrieve specialists |
-| POST | `/cases/{id}/broadcast` | Broadcast consultation request |
-| POST | `/requests/{id}/respond` | Submit specialist response |
-| POST | `/cases/{id}/transfer` | Record transfer action |
-| GET | `/hospitals` | Retrieve hospitals |
-| GET | `/routes` | Retrieve route information |
-| GET | `/audit-logs` | Retrieve audit records |
-| GET | `/cases/{id}/export` | Export case information |
+## System Architecture
 
-*These are planned endpoints and will be updated as implementation progresses.*
+The application follows a modular monolithic architecture built around REST APIs.
+
+```text
+             Client Application
+                    |
+               FastAPI
+                    |
+          Authentication & RBAC
+                    |
+             API Modules
+                    |
+    +---------------+---------------+
+    |       |       |       |       |
+ Clinical Decision Consult Referrals
+    |       |       |       |       |
+    +---------------+---------------+
+                    |
+              SQLAlchemy
+                    |
+               PostgreSQL
+                    |
+              Audit Logs
+```
+
+**API Base Path:** `/api/v1`
 
 ## Project Structure
 
 ```text
 backend/
-│
-├── main.py
-├── database.py
-├── models.py
-├── schemas.py
-├── auth.py
-├── routers/
-│   ├── users.py
-│   ├── cases.py
-│   ├── surgeons.py
-│   ├── hospitals.py
-│   └── notifications.py
-│
-├── services/
-│   ├── clinical_rules.py
-│   ├── ranking.py
-│   ├── escalation.py
-│   ├── routing.py
-│   ├── audit.py
-│   └── export.py
-│
+├── app/
+│   ├── auth/
+│   ├── core/
+│   ├── database/
+│   ├── users/
+│   ├── organizations/
+│   ├── clinical/
+│   ├── decision_support/
+│   ├── consultations/
+│   ├── referrals/
+│   ├── notifications/
+│   ├── sync/
+│   ├── audit/
+│   └── main.py
+├── migrations/
+├── tests/
+├── .env.example
+├── alembic.ini
 ├── requirements.txt
-└── .env.example
+└── README.md
 ```
 
-## Running the Backend
+## Installation and Execution
+
+**1. Clone the repository**
 
 ```bash
-cd backend
-
-python -m venv .venv
-
-.venv\Scripts\activate
-
-pip install -r requirements.txt
-
-uvicorn main:app --reload
+git clone https://github.com/madhumithra13052008-crypto/REFER-OR-RETAIN.git
+cd REFER-OR-RETAIN/backend
 ```
 
-Backend API:
-`http://127.0.0.1:8000`
+**2. Create a virtual environment**
 
-API documentation:
-`http://127.0.0.1:8000/docs`
+```powershell
+python -m venv venv
+.\venv\Scripts\Activate.ps1
+```
 
+**3. Install dependencies**
+
+```bash
+pip install -r requirements.txt
+```
+
+**4. Configure environment variables**
+
+Create a `.env` file using `.env.example` and configure the PostgreSQL connection and application secrets.
+
+**5. Apply database migrations**
+
+```bash
+alembic upgrade head
+```
+
+**6. Start the application**
+
+```bash
+uvicorn app.main:app --reload
+```
+
+**Swagger API Documentation:** `http://127.0.0.1:8000/docs`
+
+## Testing
+
+Automated testing is implemented using Pytest and FastAPI TestClient.
+
+**18 automated test cases successfully passed**, covering:
+
+- Health checks
+- Authentication
+- Role-based permissions
+- Clinical cases
+- Decision support
+- Consultations
+- Referrals
+- Offline synchronization
+
+Major referral lifecycle operations have also been manually verified using Swagger UI with synthetic test data.
+
+Run the test suite:
+
+```bash
+python -m pytest -v
+```
+
+## Project Vision
+
+Refer-or-Retain aims to create a connected emergency referral ecosystem where hospitals and specialists can coordinate critical information and referral workflows through a centralized platform.
+
+**Better coordination. Faster communication. More connected emergency care.**
+
+*Refer-or-Retain is a clinical coordination prototype. It does not replace clinical judgment or independently diagnose or prescribe treatment.*
