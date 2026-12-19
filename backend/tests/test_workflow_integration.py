@@ -1,8 +1,13 @@
 """End-to-end specialist workflow against a real PostgreSQL database.
 
-Runs only when the database in .env is reachable and migrated
-(`alembic upgrade head`); otherwise these tests are skipped. All data is
-synthetic and is deleted after each test.
+These tests DELETE ALL DATA in the database they use, so they only run when
+DB_NAME contains "test" and that database is reachable and migrated:
+
+    createdb refer_or_retain_test
+    DB_NAME=refer_or_retain_test alembic upgrade head
+    DB_NAME=refer_or_retain_test python -m pytest
+
+Otherwise they are skipped. All data is synthetic.
 """
 
 import uuid
@@ -35,6 +40,8 @@ TABLES = ("audit_logs, notifications, referrals, consultations, on_call_roster, 
 
 
 def _db_available() -> bool:
+    if "test" not in settings.DB_NAME.lower():
+        return False  # never wipe a real or demo database
     try:
         from app.database.connection import SessionLocal
         with SessionLocal() as db:
@@ -45,7 +52,7 @@ def _db_available() -> bool:
 
 
 pytestmark = pytest.mark.skipif(
-    not _db_available(), reason="PostgreSQL not reachable or not migrated")
+    not _db_available(), reason="Needs a migrated PostgreSQL database whose name contains 'test'")
 
 NOW = datetime(2026, 12, 20, 2, 0, tzinfo=timezone.utc)
 
