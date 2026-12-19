@@ -357,8 +357,15 @@ def get_case_timeline(
         Consultation.case_id == case_id)).all())
     ids |= set(db.scalars(select(Referral.id).where(
         Referral.case_id == case_id)).all())
-    entries = db.scalars(select(AuditLog).where(AuditLog.entity_id.in_(ids))
-                         .order_by(AuditLog.created_at)).all()
+    # Steps in one transaction share a timestamp; keep them in workflow order.
+    step_order = {"SPECIALIST_ALERTED": 0, "SPECIALIST_TIMEOUT": 1,
+                  "SPECIALIST_DECISION": 2, "SPECIALIST_FALLBACK": 3,
+                  "REFERRAL_CREATED": 4, "REFERRAL_ACCEPTED": 5,
+                  "REFERRAL_DECLINED": 5, "REFERRAL_DISPATCHED": 6,
+                  "REFERRAL_ARRIVED": 7, "REFERRAL_COMPLETED": 8}
+    entries = sorted(
+        db.scalars(select(AuditLog).where(AuditLog.entity_id.in_(ids))).all(),
+        key=lambda e: (e.created_at, step_order.get(e.action, 9)))
     names = {u.id: u.full_name for u in db.scalars(select(User).where(
         User.id.in_({e.actor_id for e in entries}))).all()} if entries else {}
     return [{"at": e.created_at, "action": e.action,
