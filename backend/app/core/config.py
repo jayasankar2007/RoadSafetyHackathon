@@ -19,6 +19,19 @@ class Settings(BaseSettings):
     SECRET_KEY: str
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 30
 
+    # Specialist escalation
+    ESCALATION_MINUTES: float = 10
+    ESCALATION_MAX_LEVEL: int = 2
+    ESCALATION_CHECK_SECONDS: int = 30
+    ESCALATION_ENABLED: bool = True
+    BROADCAST_SIZE: int = 3
+    MAX_TRAVEL_MINUTES: float = 180
+
+    # Real phone alerts through a Telegram bot (optional)
+    TELEGRAM_BOT_TOKEN: str = ""
+    APP_PUBLIC_URL: str = "http://localhost:5173"
+    CORS_ORIGINS: str = "http://localhost:5173,http://127.0.0.1:5173"
+
     model_config = SettingsConfigDict(
         env_file=".env",
         env_file_encoding="utf-8",

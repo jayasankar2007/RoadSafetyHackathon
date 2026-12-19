@@ -30,7 +30,7 @@ def evaluate_case(
     head_injury: dict | None = None,
 ):
     # Verify that the clinician can access this case.
-    get_case(db, case_id, user)
+    get_case(db, user.id, case_id)
 
     input_data = {
         "specialist_review_requested": specialist_review_requested,
@@ -91,7 +91,7 @@ def evaluate_case(
 
 
 def list_case_evaluations(db: Session, case_id, user):
-    get_case(db, case_id, user)
+    get_case(db, user.id, case_id)
 
     return db.scalars(
         select(DecisionEvaluation)

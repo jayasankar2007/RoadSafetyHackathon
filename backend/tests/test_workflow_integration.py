@@ -1,0 +1,289 @@
+"""End-to-end specialist workflow against a real PostgreSQL database.
+
+Runs only when the database in .env is reachable and migrated
+(`alembic upgrade head`); otherwise these tests are skipped. All data is
+synthetic and is deleted after each test.
+"""
+
+import uuid
+from datetime import datetime, timedelta, timezone
+
+import pytest
+from sqlalchemy import select, text
+
+from app.audit.models import AuditLog
+from app.clinical.models import ClinicalCase, Patient
+from app.consultations.models import Consultation, OnCallRoster
+from app.consultations.ranking import rank_specialists
+from app.consultations.workflow import (
+    WorkflowConflict,
+    WorkflowForbidden,
+    decide,
+    process_overdue,
+    request_specialist,
+)
+from app.core.config import settings
+from app.notifications.models import Notification
+from app.organizations.models import District, Hospital, HospitalMembership
+from app.referrals.models import Referral
+from app.users.models import Role, User, UserRole
+
+TABLES = ("audit_logs, notifications, referrals, consultations, on_call_roster, "
+          "decision_evaluations, clinical_observations, clinical_cases, "
+          "patients, hospital_memberships, district_memberships, hospitals, "
+          "districts, user_roles, users")
+
+
+def _db_available() -> bool:
+    try:
+        from app.database.connection import SessionLocal
+        with SessionLocal() as db:
+            db.execute(text("SELECT 1 FROM on_call_roster LIMIT 1"))
+        return True
+    except Exception:
+        return False
+
+
+pytestmark = pytest.mark.skipif(
+    not _db_available(), reason="PostgreSQL not reachable or not migrated")
+
+NOW = datetime(2026, 12, 20, 2, 0, tzinfo=timezone.utc)
+
+
+@pytest.fixture
+def db():
+    from app.database.connection import SessionLocal
+    session = SessionLocal()
+    session.execute(text(f"TRUNCATE {TABLES} CASCADE"))
+    session.commit()
+    yield session
+    session.rollback()
+    session.execute(text(f"TRUNCATE {TABLES} CASCADE"))
+    session.commit()
+    session.close()
+
+
+def _role(db, name):
+    role = db.scalar(select(Role).where(Role.name == name))
+    if role is None:
+        role = Role(name=name)
+        db.add(role)
+        db.flush()
+    return role
+
+
+def _user(db, name, role):
+    user = User(full_name=name, email=f"{uuid.uuid4().hex[:8]}@demo.test",
+                password_hash="x")
+    db.add(user)
+    db.flush()
+    db.add(UserRole(user_id=user.id, role_id=_role(db, role).id))
+    db.flush()
+    return user
+
+
+@pytest.fixture
+def world(db):
+    """A small synthetic district: one peripheral hospital, two hubs."""
+    district = District(name="Demo District", code=f"D{uuid.uuid4().hex[:5]}",
+                        state="Tamil Nadu")
+    db.add(district)
+    db.flush()
+
+    def hospital(name, lat, lon, hub, **cap):
+        h = Hospital(district_id=district.id, name=name,
+                     code=uuid.uuid4().hex[:8], address="Synthetic address",
+                     has_neurosurgeon=hub, latitude=lat, longitude=lon, **cap)
+        db.add(h)
+        db.flush()
+        return h
+
+    peripheral = hospital("Demo Taluk Hospital", 12.83, 79.70, False)
+    near_hub = hospital("Demo Near Hub", 12.69, 79.98, True,
+                        ct_available=True, ot_available=True,
+                        icu_beds_available=2)
+    far_hub = hospital("Demo Far Hub", 13.08, 80.27, True,
+                       ct_available=True, ot_available=True,
+                       icu_beds_available=3)
+
+    doctor = _user(db, "Dr Duty", "duty_doctor")
+    db.add(HospitalMembership(user_id=doctor.id, hospital_id=peripheral.id))
+    receiver = _user(db, "Near Hub Desk", "receiving_hospital")
+    db.add(HospitalMembership(user_id=receiver.id, hospital_id=near_hub.id))
+
+    surgeons = []
+    for name, hosp in (("Dr Near", near_hub), ("Dr Far", far_hub),
+                       ("Dr Far Two", far_hub)):
+        s = _user(db, name, "neurosurgeon")
+        db.add(OnCallRoster(user_id=s.id, hospital_id=hosp.id,
+                            starts_at=NOW - timedelta(hours=6),
+                            ends_at=NOW + timedelta(hours=6)))
+        surgeons.append(s)
+
+    patient = Patient(hospital_id=peripheral.id, patient_code="SYN-001",
+                      age_years=34, created_by=doctor.id)
+    db.add(patient)
+    db.flush()
+    case = ClinicalCase(patient_id=patient.id,
+                        originating_hospital_id=peripheral.id,
+                        created_by=doctor.id, case_status="open",
+                        injury_mechanism="Two-wheeler collision")
+    db.add(case)
+    db.commit()
+    return dict(peripheral=peripheral, near_hub=near_hub, far_hub=far_hub,
+                doctor=doctor, receiver=receiver, surgeons=surgeons, case=case)
+
+
+def _audit_actions(db, entity_id=None):
+    q = select(AuditLog.action).order_by(AuditLog.created_at)
+    return list(db.scalars(q).all())
+
+
+def test_ranking_prefers_the_closer_surgeon(db, world):
+    ranked = rank_specialists(db, world["peripheral"], now=NOW)
+    assert [r.full_name for r in ranked][0] == "Dr Near"
+    assert ranked[0].travel_minutes < ranked[1].travel_minutes
+    assert set(ranked[0].breakdown) == {"travel", "capacity", "workload",
+                                        "response"}
+
+
+def test_ranking_skips_unavailable_and_off_shift(db, world):
+    shift = db.scalar(select(OnCallRoster).where(
+        OnCallRoster.user_id == world["surgeons"][0].id))
+    shift.is_available = False
+    db.commit()
+    names = [r.full_name for r in rank_specialists(db, world["peripheral"],
+                                                   now=NOW)]
+    assert "Dr Near" not in names
+    later = NOW + timedelta(hours=7)
+    assert rank_specialists(db, world["peripheral"], now=later) == []
+
+
+def test_urgent_request_alerts_one_surgeon_then_transfer_creates_referral(
+        db, world):
+    created = request_specialist(db, world["case"].id, world["doctor"],
+                                 "GCS 11, small bleed on CT. Retain or transfer?",
+                                 "urgent", now=NOW)
+    assert len(created) == 1
+    c = created[0]
+    assert c.assigned_to == world["surgeons"][0].id
+    assert c.deadline_at == NOW + timedelta(minutes=settings.ESCALATION_MINUTES)
+    db.refresh(world["case"])
+    assert world["case"].case_status == "consultation_pending"
+
+    result = decide(db, c.id, world["surgeons"][0], "transfer",
+                    "Keep head up 30 degrees. Send CT films.",
+                    world["near_hub"].id, now=NOW + timedelta(minutes=4))
+    assert result.decision == "transfer" and result.status == "responded"
+
+    referral = db.scalar(select(Referral).where(
+        Referral.case_id == world["case"].id))
+    assert referral.receiving_hospital_id == world["near_hub"].id
+    assert referral.status == "pending"
+    db.refresh(world["case"])
+    assert world["case"].case_status == "referral_in_progress"
+
+    # The receiving hospital desk and the duty doctor were both alerted.
+    types = {(n.user_id, n.notification_type)
+             for n in db.scalars(select(Notification)).all()}
+    assert (world["receiver"].id, "incoming_transfer") in types
+    assert (world["doctor"].id, "consultation_decision") in types
+
+    actions = _audit_actions(db)
+    assert actions.index("SPECIALIST_ALERTED") < actions.index(
+        "SPECIALIST_DECISION")
+    assert "REFERRAL_CREATED" in actions
+
+
+def test_retain_decision_needs_no_referral(db, world):
+    c = request_specialist(db, world["case"].id, world["doctor"],
+                           "GCS 14, CT negative. Retain?", now=NOW)[0]
+    decide(db, c.id, world["surgeons"][0], "retain",
+           "Observe GCS every 30 min for 6 h.", now=NOW + timedelta(minutes=3))
+    assert db.scalar(select(Referral)) is None
+    db.refresh(world["case"])
+    assert world["case"].case_status == "open"
+
+
+def test_transfer_without_destination_is_rejected(db, world):
+    c = request_specialist(db, world["case"].id, world["doctor"],
+                           "Needs review please", now=NOW)[0]
+    with pytest.raises(WorkflowConflict):
+        decide(db, c.id, world["surgeons"][0], "transfer", now=NOW)
+
+
+def test_only_assigned_surgeon_can_decide(db, world):
+    c = request_specialist(db, world["case"].id, world["doctor"],
+                           "Needs review please", now=NOW)[0]
+    with pytest.raises(WorkflowForbidden):
+        decide(db, c.id, world["surgeons"][1], "retain", now=NOW)
+
+
+def test_critical_request_broadcasts_and_first_reply_wins(db, world):
+    created = request_specialist(db, world["case"].id, world["doctor"],
+                                 "GCS 7, unequal pupils", "critical", now=NOW)
+    assert len(created) == 3
+    assert len({c.group_id for c in created}) == 1
+    assert all(c.mode == "broadcast" for c in created)
+
+    first, second = created[1], created[0]
+    surgeon = {s.id: s for s in world["surgeons"]}
+    decide(db, first.id, surgeon[first.assigned_to], "transfer",
+           destination_hospital_id=world["far_hub"].id,
+           now=NOW + timedelta(minutes=2))
+    with pytest.raises(WorkflowConflict):
+        decide(db, second.id, surgeon[second.assigned_to], "retain",
+               now=NOW + timedelta(minutes=3))
+    statuses = sorted(db.scalars(select(Consultation.status)).all())
+    assert statuses == ["responded", "superseded", "superseded"]
+
+
+def test_no_reply_escalates_to_next_surgeon_then_falls_back_to_hub(db, world):
+    first = request_specialist(db, world["case"].id, world["doctor"],
+                               "GCS 12. Please advise.", now=NOW)[0]
+    assert first.assigned_to == world["surgeons"][0].id
+
+    # Before the deadline nothing happens.
+    early = process_overdue(db, now=NOW + timedelta(minutes=5))
+    assert early == {"timed_out": 0, "escalated": 0, "fallbacks": 0}
+
+    # Round 1: deadline passes -> next-ranked surgeon is alerted.
+    t1 = NOW + timedelta(minutes=settings.ESCALATION_MINUTES + 0.5)
+    assert process_overdue(db, now=t1)["escalated"] == 1
+    second = db.scalar(select(Consultation).where(
+        Consultation.status == "pending"))
+    assert second.escalation_level == 1
+    assert second.assigned_to != first.assigned_to
+
+    # Keep not answering until the maximum level, then fall back to the hub.
+    t = t1
+    for _ in range(settings.ESCALATION_MAX_LEVEL + 2):
+        t = t + timedelta(minutes=settings.ESCALATION_MINUTES + 0.5)
+        process_overdue(db, now=t)
+    assert db.scalar(select(Consultation).where(
+        Consultation.status == "pending")) is None
+
+    referral = db.scalar(select(Referral))
+    assert referral is not None
+    assert referral.receiving_hospital_id == world["near_hub"].id
+    assert "Automatic fallback" in referral.referral_reason
+    assert "SPECIALIST_FALLBACK" in _audit_actions(db)
+    assert "SPECIALIST_TIMEOUT" in _audit_actions(db)
+
+
+def test_nobody_on_call_falls_back_immediately(db, world):
+    for shift in db.scalars(select(OnCallRoster)).all():
+        shift.is_available = False
+    db.commit()
+    assert request_specialist(db, world["case"].id, world["doctor"],
+                              "GCS 9", "urgent", now=NOW) == []
+    referral = db.scalar(select(Referral))
+    assert referral.receiving_hospital_id == world["near_hub"].id
+
+
+def test_second_request_while_one_is_waiting_is_rejected(db, world):
+    request_specialist(db, world["case"].id, world["doctor"],
+                       "First request", now=NOW)
+    with pytest.raises(WorkflowConflict):
+        request_specialist(db, world["case"].id, world["doctor"],
+                           "Second request", now=NOW)

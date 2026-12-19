@@ -58,7 +58,7 @@ def create_consultation(
     user,
 ):
     # The requesting duty doctor must have access to the case.
-    get_case(db, case_id, user)
+    get_case(db, user.id, case_id)
 
     verify_neurosurgeon(db, neurosurgeon_id)
 
@@ -82,7 +82,7 @@ def list_case_consultations(
     case_id: UUID,
     user,
 ):
-    get_case(db, case_id, user)
+    get_case(db, user.id, case_id)
 
     return db.scalars(
         select(Consultation)

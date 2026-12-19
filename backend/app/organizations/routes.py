@@ -14,6 +14,7 @@ from app.organizations.schemas import (
     HospitalResponse,
     HospitalMembershipCreate,
     DistrictMembershipCreate,
+    HospitalCapacityUpdate,
 )
 
 router = APIRouter(prefix="/organizations", tags=["Organizations"])
@@ -120,3 +121,43 @@ def add_district_membership(
         raise HTTPException(status_code=409, detail=str(exc))
     except service.InvalidOrganizationAssignment as exc:
         raise HTTPException(status_code=400, detail=str(exc))
+
+
+
+@router.patch("/hospitals/{hospital_id}/capacity",
+              response_model=HospitalResponse)
+def update_hospital_capacity(
+    hospital_id: UUID,
+    payload: HospitalCapacityUpdate,
+    db: Session = Depends(get_db),
+    current_user=Depends(require_roles(
+        "receiving_hospital", "district_coordinator", "admin")),
+):
+    """Hospital staff update CT, theatre and ICU availability by hand."""
+    from datetime import datetime, timezone
+
+    from fastapi import HTTPException
+    from sqlalchemy import select
+
+    from app.auth.service import get_user_roles
+    from app.organizations.models import Hospital, HospitalMembership
+
+    hospital = db.get(Hospital, hospital_id)
+    if hospital is None:
+        raise HTTPException(status_code=404, detail="Hospital not found.")
+    roles = set(get_user_roles(db, current_user.id))
+    if not roles & {"district_coordinator", "admin"}:
+        member = db.scalar(select(HospitalMembership).where(
+            HospitalMembership.user_id == current_user.id,
+            HospitalMembership.hospital_id == hospital_id,
+            HospitalMembership.is_active.is_(True)))
+        if member is None:
+            raise HTTPException(status_code=403,
+                                detail="You can only update your own hospital.")
+    hospital.ct_available = payload.ct_available
+    hospital.ot_available = payload.ot_available
+    hospital.icu_beds_available = payload.icu_beds_available
+    hospital.capacity_updated_at = datetime.now(timezone.utc)
+    db.commit()
+    db.refresh(hospital)
+    return hospital

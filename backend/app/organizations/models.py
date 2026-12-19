@@ -5,6 +5,8 @@ from datetime import datetime
 from sqlalchemy import (
     Boolean,
     DateTime,
+    Float,
+    Integer,
     ForeignKey,
     String,
     Uuid,
@@ -69,6 +71,21 @@ class Hospital(Base):
     )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+    # Location and manually updated capacity (used to rank specialists).
+    latitude: Mapped[float | None] = mapped_column(Float)
+    longitude: Mapped[float | None] = mapped_column(Float)
+    ct_available: Mapped[bool] = mapped_column(
+        Boolean, default=True, server_default="true", nullable=False
+    )
+    ot_available: Mapped[bool] = mapped_column(
+        Boolean, default=True, server_default="true", nullable=False
+    )
+    icu_beds_available: Mapped[int] = mapped_column(
+        Integer, default=0, server_default="0", nullable=False
+    )
+    capacity_updated_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True)
     )
 
 

@@ -31,6 +31,8 @@ class HospitalCreate(BaseModel):
     email: EmailStr | None = None
     hospital_type: str = Field(default="general", max_length=50)
     has_neurosurgeon: bool = False
+    latitude: float | None = Field(default=None, ge=-90, le=90)
+    longitude: float | None = Field(default=None, ge=-180, le=180)
 
 
 class HospitalResponse(BaseModel):
@@ -45,6 +47,12 @@ class HospitalResponse(BaseModel):
     has_neurosurgeon: bool
     is_active: bool
     created_at: datetime
+    latitude: float | None = None
+    longitude: float | None = None
+    ct_available: bool = True
+    ot_available: bool = True
+    icu_beds_available: int = 0
+    capacity_updated_at: datetime | None = None
 
     model_config = ConfigDict(from_attributes=True)
 
@@ -58,3 +66,9 @@ class HospitalMembershipCreate(BaseModel):
 class DistrictMembershipCreate(BaseModel):
     user_id: uuid.UUID
     district_id: uuid.UUID
+
+
+class HospitalCapacityUpdate(BaseModel):
+    ct_available: bool
+    ot_available: bool
+    icu_beds_available: int = Field(ge=0, le=500)
