@@ -214,11 +214,11 @@ How to read it:
 
 **Team Neuro Nexus**, Saveetha Engineering College, Chennai
 
-| Member | Role | Built |
-|---|---|---|
-| Jayasankar Gnanadesigan (ECE) | Lead Developer | Rules engine, specialist ranking and escalation, safety net, referral letter, simulation, role screens, pitch deck |
-| Madhumithra P | Backend Developer | First backend (accounts, cases, referrals, database) and its API tests, testing every role end to end, demo video |
-| Padmasree P | Developer | |
+| Member | Role |
+|---|---|
+| Jayasankar Gnanadesigan (ECE) | Product, Research & Development |
+| Madhumithra P | Full-Stack Developer (front end & back end) |
+| Padmasree P | Full-Stack Developer (front end & back end) |
 
 ---
 
