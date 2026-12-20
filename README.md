@@ -17,9 +17,15 @@ Road users protected: crash victims with head injuries, mostly two-wheeler rider
 
 ---
 
-## 1. Problem
+## 1. Theme and problem
 
-Head-injured crash victims lose hours being passed between hospitals, not on the road.
+**Theme 3: Emergency Care that Saves Crash Victims.**
+
+**Problem in brief:** head-injured crash victims at district and taluk hospitals without a neurosurgeon lose hours being passed from hospital to hospital, because the lone duty doctor cannot tell who truly needs neurosurgery and has no fast, accountable way to get a specialist's decision. Unnecessary transfers fill the hubs, which then refuse patients who do need them.
+
+**Who gets hurt, where and when:** two-wheeler riders and pedestrians with head injuries, brought at night or off-hours to peripheral government hospitals in Tamil Nadu districts such as Kancheepuram, where CT and neurosurgery are not available on site.
+
+**Evidence:**
 
 - A Karnataka registry of head-injury patients reported a **median of 437 minutes** to specialist care, with **95%** of patients caught in referral loops ("clinical bouncing"). *(NIMHANS registry, as reported in Deccan Herald, July 2026.)*
 - PGIMS Rohtak reported that **over 70%** of the 300+ patients referred to it each month could have been treated at the referring hospital (all conditions, not only head injury). *(The Tribune, September 2025.)*
@@ -27,7 +33,7 @@ Head-injured crash victims lose hours being passed between hospitals, not on the
 
 **The person under pressure:** a lone duty doctor at a small hospital at night, facing a head injury they cannot treat. They cannot tell whether the patient truly needs a neurosurgeon, so they refer "to be safe". Hubs fill with patients who did not need them and start refusing those who do. The doctor is blamed for referring and blamed for not referring.
 
-## 2. Solution
+## 2. Solution overview
 
 Refer-or-Retain gets the duty doctor a neurosurgeon's decision within minutes, **before** anyone moves:
 
@@ -38,21 +44,16 @@ Refer-or-Retain gets the duty doctor a neurosurgeon's decision within minutes, *
 5. **Safety net for retained patients.** Most referral tools stop once a decision is made. Refer-or-Retain keeps watching the patients it decided to keep: re-checks are due every 30 minutes, the previous GCS is fed back to the rules automatically, and if GCS falls by 2 or a pupil changes the case **reopens by itself** and the top three surgeons are alerted. Missed re-checks remind the doctor, then the district coordinator.
 6. **One-page referral letter (PDF)** generated from the record: findings, criteria met, rule version, who decided what and when, with signature lines. It replaces the handwritten referral slip and is the doctor's proof that the referral followed a protocol.
 
-## 3. What is real and what is simulated
+**Who uses it**
 
-| Real (working code in this repo) | Simulated (cannot be real before submission) |
+| User | What they do in Refer-or-Retain |
 |---|---|
-| Web app for 4 roles, login, role-based access | Patients: synthetic only (no ethics approval for real data) |
-| Rule engine with 33 behaviour tests | TAEI registry format: not public; not integrated yet |
-| Ranking, broadcast, 10-minute escalation, hub fallback | Hospitals: 4 "Demo" hospitals at approximate town coordinates |
-| Referral lifecycle: request, accept, dispatch, arrival | Live hospital capacity: entered by hand on the capacity screen |
-| Revising a decision, with reason, until dispatch | |
-| Audit timeline for every case | Travel times: straight-line estimate, not live traffic |
-| Safety net: scheduled re-checks, auto-reopen, reminders | |
-| One-page referral letter (PDF) | |
-| Real phone alerts through a Telegram bot (optional) | Clinical validation: not done; needs doctors and real cases |
+| Duty doctor at a district or taluk hospital | Enters GCS, pupils, vitals and CT in about 30 seconds; sees the suggested pathway; asks for a specialist; dispatches; gets the referral letter |
+| On-call neurosurgeon (on a phone) | Sees a one-screen case card; taps Retain, Transfer or Send resource; can revise until dispatch |
+| Receiving hospital emergency desk | Accepts or declines incoming patients; confirms arrival and handover; keeps CT, theatre and ICU capacity up to date |
+| District coordinator | Watches the roster and capacity; is alerted when re-checks are missed |
 
-## 4. How it works
+## 3. How it works
 
 ```
 Duty doctor ──► Rule engine ──► pathway + reasons
@@ -72,15 +73,15 @@ Duty doctor ──► Rule engine ──► pathway + reasons
 - **Frontend:** React, Vite, React Router, Axios; mobile-first; Tamil/English toggle (`frontend/`)
 - Key code: `backend/app/decision_support/engine.py` (rules), `backend/app/consultations/ranking.py` (ranking), `backend/app/consultations/workflow.py` (decision, escalation, fallback)
 
-## 5. Run it
+## 4. Setup and run
 
-### Option A: manual (tested)
+### Option A: manual (tested end to end)
 
 Needs Python 3.11+, Node 20+ and PostgreSQL 14+.
 
+Unzip the submission (or `git clone https://github.com/jayasankar2007/RoadSafetyHackathon.git`) and open a terminal in the project folder.
+
 ```bash
-git clone https://github.com/jayasankar2007/RoadSafetyHackathon.git
-cd RoadSafetyHackathon
 
 # Backend
 cd backend
@@ -122,9 +123,50 @@ docker compose up --build         # then open http://localhost:5173
 
 Create a bot with Telegram's @BotFather, put the token in `TELEGRAM_BOT_TOKEN` in `backend/.env`, get your chat id, set `DEMO_TELEGRAM_CHAT_ID`, and re-run `python -m app.demo.seed_demo`. Neurosurgeon alerts then arrive on that phone. Alerts carry a case token and link, never patient-identifying details.
 
+## 5. Data and components
+
+**Datasets (all synthetic; no real patient data is used anywhere)**
+
+| Data | Where | What it is |
+|---|---|---|
+| Demo district | `backend/app/demo/seed_demo.py` | 4 "Demo" hospitals at approximate town coordinates (Sriperumbudur, Kancheepuram, Chengalpattu, Chennai), 9 staff accounts, an on-call roster |
+| Test scenarios | `backend/tests/` | 33 synthetic head-injury cases for the rules; synthetic districts for workflow tests |
+| Simulation inputs | `simulation/simulate.py` | Stated assumptions for case mix, referral behaviour and response times, varied in a sensitivity analysis |
+| Clinical rules | `backend/app/decision_support/engine.py` | GCS severity bands and the Canadian CT Head Rule (Stiell et al., *The Lancet*, 2001) |
+
+**What is real and what is simulated**
+
+| Real (working code in this repo) | Simulated (cannot be real before submission) |
+|---|---|
+| Web app for 4 roles, login, role-based access | Patients: synthetic only (no ethics approval for real data) |
+| Rule engine with 33 behaviour tests | TAEI registry format: not public; not integrated yet |
+| Ranking, broadcast, 10-minute escalation, hub fallback | Hospitals: 4 "Demo" hospitals at approximate town coordinates |
+| Referral lifecycle: request, accept, dispatch, arrival, handover | Live hospital capacity: entered by hand on the capacity screen |
+| Revising a decision, with reason, until dispatch | |
+| Audit timeline for every case | Travel times: straight-line estimate, not live traffic |
+| Safety net: scheduled re-checks, auto-reopen, reminders | |
+| One-page referral letter (PDF) | |
+| Real phone alerts through a Telegram bot (optional) | Clinical validation: not done; needs doctors and real cases |
+
+**Components and cost**
+
+| Component | Used for | Cost |
+|---|---|---|
+| Python, FastAPI, SQLAlchemy, Alembic, Pydantic | Backend API, rules, workflow | Free, open source |
+| PostgreSQL | Database | Free, open source |
+| React, Vite, React Router, Axios | Web app for all roles (works on phones) | Free, open source |
+| ReportLab | Referral letter PDF | Free, open source |
+| Telegram Bot API | Real phone alerts (optional) | Free |
+| Small cloud server for a one-district pilot | Hosting | Roughly ₹2,000–4,000 per month *(estimate; check provider pricing)* |
+| Android phone + SIM as SMS gateway (planned) | SMS alerts where data is weak | A few hundred rupees per month *(estimate)* |
+
+No new hardware is needed: doctors and surgeons use the phones and computers they already have.
+
 ## 6. Results
 
-**What is demonstrated (all on synthetic data):**
+**Test conditions:** Linux, Python 3.13, PostgreSQL 16, Node 22, headless Chromium; all data synthetic. The full suite was rerun from a fresh clone of this repository. Not yet tested: Windows commands, the Docker setup, a real Telegram message.
+
+**What is demonstrated:**
 
 - **75 automated backend tests pass**: 33 rule-engine scenarios, 18 access-control tests, and 24 end-to-end workflow tests on a real PostgreSQL database (ranking, broadcast, first-reply-wins, transfer creating a referral, escalation, hub fallback, safety-net start, auto-reopen on deterioration, missed re-check reminders, revising a decision and cancelling or redirecting a transfer, case status following the transfer to handover).
 - **`backend/scripts/demo_walkthrough.py`** drives one complete case through every role over the live API and downloads its referral letter.
@@ -132,7 +174,7 @@ Create a bot with Telegram's @BotFather, put the token in `TELEGRAM_BOT_TOKEN` i
 
 Example synthetic run: a 27-year-old rider, GCS 8 with one unreactive pupil, at a taluk hospital without CT. The rules return *Transfer now*; three neurosurgeons are alerted at once; the first replies "Transfer to Chengalpattu" (estimated 48 min); the hub accepts; the ambulance is dispatched; every step appears in the timeline.
 
-**Impact on real patients has not been measured.** That needs a pilot (see Roadmap). What we have is a **simulation** (`simulation/`) of 1,000 head-injury patients per run, 30 runs, on the same demo hospitals:
+**Impact on real patients has not been measured.** That needs a pilot (see Appendix B). What we have is a **simulation** (`simulation/`) of 1,000 head-injury patients per run, 30 runs, on the same demo hospitals:
 
 ![Simulated impact](simulation/charts/impact_simulated.png)
 
@@ -156,20 +198,34 @@ How to read it:
 - **Rules are not clinically validated.** They follow published criteria but need review and approval by clinicians before any real use.
 - **No network at the hospital:** the web app needs data. Telegram alerts fail without data; SMS fallback is designed but not built.
 - **Hub fallback ignores capacity:** it picks the nearest neurosurgical hub even if that hub has no ICU bed.
-- **Declined transfers are not re-routed automatically:** the doctor must ask again.
+- **Declined transfers are not re-routed automatically:** the case reopens and the doctor is alerted, but must ask again for another destination.
 - **Travel times are straight-line estimates** (road factor 1.3 at 50 km/h), not live traffic; night, rain and rural roads will be slower.
 - **Capacity is only as good as manual updates.** A stale "CT working" flag misleads the ranking.
 - **Neurosurgeon behaviour is assumed:** the system assumes on-call surgeons will respond to alerts; this is untested.
 - **Legal responsibility for remote advice** needs a state protocol.
 
-## 7. Feasibility and rough cost
+## 7. Demo and pitch links
+
+- Demo video (2 minutes): *(add Google Drive link)*
+- Pitch deck: *(add Google Drive link)*
+
+## 8. Team
+
+| Member | Built |
+|---|---|
+| Jayasankar Gnanadesigan | *(fill in)* |
+| Madhumithra | *(fill in)* |
+
+---
+
+## Appendix A. Feasibility and adoption
 
 - **Who deploys it:** the Tamil Nadu Commissionerate of Trauma Care / TAEI, district by district.
 - **What it needs:** no new hardware. Doctors and surgeons use their existing phones; one small server per state or region.
 - **Rough running cost for a one-district pilot** *(estimates, check current provider pricing)*: a small cloud server, roughly ₹2,000–4,000 per month; Telegram alerts are free; an optional SMS gateway on an Android phone with a SIM plan, a few hundred rupees per month.
 - **To run after a pilot:** an on-call neurosurgeon roster per district, a referral protocol approved by clinicians, and staff to keep hospital capacity updated.
 
-## 8. Roadmap
+## Appendix B. Roadmap
 
 1. Clinician review of the rules; replace demo thresholds with an approved protocol.
 2. SMS-first alerts and offline case entry for low-network hospitals.
@@ -177,19 +233,7 @@ How to read it:
 4. Capacity-aware hub fallback and automatic re-routing after a decline.
 5. One-district pilot measured with TAEI's own data: hospital hops per patient, minutes to definitive care, unnecessary transfers.
 
-## 9. Team
-
-| Member | Role |
-|---|---|
-| Jayasankar Gnanadesigan | *(fill in)* |
-| Madhumithra P | *(fill in)* |
-
-## 10. Links
-
-- Demo video: *(add link)*
-- Pitch deck: *(add link)*
-
-## Credits and data sources
+## Appendix C. Credits and data sources
 
 - Canadian CT Head Rule: Stiell IG et al., *The Lancet*, 2001.
 - Glasgow Coma Scale severity bands: standard clinical convention.
