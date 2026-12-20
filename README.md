@@ -17,6 +17,43 @@ Road users protected: crash victims with head injuries, mostly two-wheeler rider
 
 ---
 
+## Idea summary: the eight required points
+
+### 1. Theme
+Theme 3: Emergency Care that Saves Crash Victims. Refer-or-Retain covers the first decision after a head-injured crash victim reaches a hospital: treat here, or transfer, and where to.
+
+### 2. Problem definition
+Head-injured crash victims lose hours being passed between hospitals, not on the road. The lone duty doctor at a small hospital cannot tell who truly needs a neurosurgeon and has no fast, accountable way to ask one, so they refer "to be safe". Hubs then fill with patients who did not need them and turn away the ones who do.
+
+### 3. Road users and place
+- **Who:** two-wheeler riders and pedestrians with head injuries.
+- **Where:** taluk and district hospitals in Tamil Nadu with no neurosurgeon and often no CT; the prototype models Kancheepuram district, with hubs at Chengalpattu and Chennai.
+- **When:** mostly at night, when one duty doctor covers the emergency room.
+
+### 4. Proposed solution
+A web app on the phones hospitals already have. The duty doctor enters GCS, pupils, vitals and CT in about 30 seconds; rules (GCS bands, Canadian CT Head Rule) suggest a pathway with reasons; the best on-call neurosurgeon is alerted and decides in one tap: Retain, Transfer or Send resource. No reply in 10 minutes escalates to the next surgeon, then the nearest hub. Retained patients are re-checked every 30 minutes, and a one-page referral letter records who decided what, and when.
+
+### 5. Novelty
+Existing transfer tools (Pulsara, AIIMS Bilaspur's Aapat Setu, Rajasthan's planned system) start after someone has decided to transfer. Refer-or-Retain starts before that decision, picks the surgeon automatically with escalation, keeps watching retained patients, and records the decision to protect the doctor. We found no system that combines all four.
+
+### 6. Road safety impact
+- **Target:** patients who need neurosurgery reach it faster, in one move; fewer needless transfers.
+- **Measured by:** minutes from first hospital to definitive care, hospital moves per patient, needless transfers per 1,000, and how fast worsening retained patients are caught.
+- **Simulated so far** (1,000 synthetic patients × 30 runs; not field data): median 107 → 67 minutes, slowest 10% 217 → 158, needless transfers 443 → 111 per 1,000, bounced patients 159 → 23 per 1,000.
+
+### 7. Evidence
+- Median 437-minute delay to specialist care, 95% caught in referral loops (Karnataka head-injury registry, reported in Deccan Herald, July 2026).
+- Over 70% of referrals to PGIMS Rohtak treatable at the referring hospital (The Tribune, September 2025).
+- About 1,400 certified neurosurgeons in India (Thieme, Indian Journal of Neurotrauma).
+- Tamil Nadu's TAEI trauma registry evaluation found no standard referral criteria (IIT Madras / TNHSRP, 2025).
+
+### 8. Feasibility
+- **Who deploys it:** Tamil Nadu's Commissionerate of Trauma Care through TAEI, one district at a time, alongside the trauma registry and 108 ambulances.
+- **Rough cost (one district):** open-source software, free; small cloud server about ₹2,000–4,000 a month; Telegram alerts free; no new hardware. Estimates, to be confirmed.
+- **Before a pilot:** clinicians approve the rules, a remote-advice protocol, and an on-call neurosurgeon roster.
+
+The sections below cover setup, components, test results and the team.
+
 ## 1. Theme and problem
 
 **Theme 3: Emergency Care that Saves Crash Victims.**
