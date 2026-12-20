@@ -172,6 +172,10 @@ export default function SpecialistCase() {
               </label>
             )}
             <ErrorBox message={error} />
+            {revising && reason.trim().length < 5 && (
+              <p className="muted small">Pick the new decision, then type a reason
+                (at least 5 letters) to enable the button.</p>
+            )}
             <button className="primary block" disabled={!ready || busy} onClick={submit}>
               {busy ? "Sending…" : revising ? "Send revised decision" : "Send decision"}
             </button>
