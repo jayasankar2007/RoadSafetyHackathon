@@ -396,3 +396,146 @@ def process_overdue(db: Session, now: datetime | None = None) -> dict:
     db.commit()
     return {"timed_out": len(overdue), "escalated": escalated,
             "fallbacks": fallbacks}
+
+
+# --------------------------------------------------------------------------
+# Revising a decision
+# --------------------------------------------------------------------------
+
+REVISABLE_REFERRAL = ("pending", "accepted")
+LOCKED_REFERRAL = ("dispatched", "arrived", "completed")
+
+
+def _cancel_referral(db: Session, referral: Referral, by: UUID, why: str,
+                     case: ClinicalCase) -> None:
+    referral.status = "cancelled"
+    referral.receiving_hospital_response = (
+        f"Cancelled by neurosurgeon: {why}"[:2000])
+    staff = db.scalars(select(HospitalMembership.user_id).where(
+        HospitalMembership.hospital_id == referral.receiving_hospital_id,
+        HospitalMembership.is_active.is_(True))).all()
+    for user_id in staff:
+        alert_user(db, user_id, "transfer_cancelled",
+                   f"Case {_case_token(case)}: transfer cancelled",
+                   f"The neurosurgeon changed the decision. {why} "
+                   "Stand down for this patient.", referral.id)
+    record_audit(db, by, "REFERRAL_CANCELLED", "referral", referral.id,
+                 {"reason": why})
+
+
+def revise_decision(
+    db: Session, consultation_id: UUID, user, decision: str, reason: str,
+    instructions: str | None = None,
+    destination_hospital_id: UUID | None = None,
+    resource_type: str | None = None, now: datetime | None = None,
+) -> Consultation:
+    """Change a decision already made, keeping the original in the record.
+
+    Allowed for the neurosurgeon who decided, until the ambulance leaves.
+    A transfer that is no longer wanted is cancelled and the receiving
+    hospital is told to stand down; a new transfer creates a new referral.
+    """
+    from app.consultations.watch import close_watch, start_watch
+
+    now = now or _now()
+    if decision not in DECISIONS:
+        raise WorkflowConflict(f"Decision must be one of {DECISIONS}.")
+    if not reason or len(reason.strip()) < 5:
+        raise WorkflowConflict("Give a short reason for changing the decision.")
+
+    c = db.scalar(select(Consultation).where(Consultation.id == consultation_id)
+                  .with_for_update())
+    if c is None:
+        raise WorkflowNotFound("Consultation not found.")
+    if c.assigned_to != user.id:
+        raise WorkflowForbidden("Only the neurosurgeon who decided can revise it.")
+    if c.status != "responded":
+        raise WorkflowConflict("There is no decision to revise yet.")
+
+    case = db.get(ClinicalCase, c.case_id)
+    origin = db.get(Hospital, case.originating_hospital_id)
+    referrals = db.scalars(select(Referral).where(
+        Referral.case_id == case.id, Referral.status != "cancelled")
+        .with_for_update()).all()
+    if any(r.status in LOCKED_REFERRAL for r in referrals):
+        raise WorkflowConflict(
+            "The patient is already on the way. Call the receiving hospital "
+            "directly; the decision can no longer be changed here.")
+
+    destination = None
+    if decision == "transfer":
+        if destination_hospital_id is None:
+            raise WorkflowConflict("Choose a destination hospital for transfer.")
+        destination = db.get(Hospital, destination_hospital_id)
+        if destination is None or not destination.is_active:
+            raise WorkflowNotFound("Destination hospital not found or inactive.")
+        if destination.id == origin.id:
+            raise WorkflowConflict("Destination must differ from the referring "
+                                   "hospital; choose Retain instead.")
+    if decision == "send_resource" and not resource_type:
+        raise WorkflowConflict("Say which resource to send.")
+
+    before = {"decision": c.decision, "instructions": c.instructions,
+              "destination_hospital_id": (str(c.destination_hospital_id)
+                                          if c.destination_hospital_id else None),
+              "resource_type": c.resource_type,
+              "responded_at": c.responded_at.isoformat() if c.responded_at else None}
+
+    # Undo the old transfer unless it goes to the same place.
+    same_transfer = (decision == "transfer" and c.decision == "transfer"
+                     and c.destination_hospital_id == destination.id)
+    if not same_transfer:
+        for r in referrals:
+            if r.status in REVISABLE_REFERRAL:
+                _cancel_referral(db, r, user.id, reason.strip(), case)
+
+    c.decision = decision
+    c.instructions = instructions
+    c.destination_hospital_id = destination.id if destination else None
+    c.resource_type = resource_type if decision == "send_resource" else None
+    c.response = instructions or decision
+    c.responded_at = now
+
+    token = _case_token(case)
+    summary = {"retain": "RETAIN here", "transfer": "TRANSFER",
+               "send_resource": "SEND RESOURCE"}[decision]
+    referral = None
+    if decision == "transfer":
+        summary += f" to {destination.name}"
+        if not same_transfer:
+            referral = _create_referral(
+                db, case, origin, destination, c.requested_by,
+                f"Revised neurosurgeon decision ({user.full_name}): transfer. "
+                f"Reason: {reason.strip()} {instructions or ''}".strip(), now)
+        case.case_status = "referral_in_progress"
+    else:
+        case.case_status = "open"
+        if decision == "retain":
+            from app.decision_support.models import DecisionEvaluation
+            ev = db.scalar(select(DecisionEvaluation).where(
+                DecisionEvaluation.case_id == case.id)
+                .order_by(DecisionEvaluation.created_at.desc()))
+            hi = (ev.input_data or {}).get("head_injury") if ev else None
+            gcs = (hi["gcs_eye"] + hi["gcs_verbal"] + hi["gcs_motor"]
+                   if hi else None)
+            start_watch(db, case.id, c.requested_by, "specialist_retain", gcs, now)
+        else:
+            close_watch(db, case.id, user.id,
+                        "Decision revised to send resource", now)
+
+    alert_user(db, c.requested_by, "consultation_revised",
+               f"Case {token}: decision CHANGED to {summary}",
+               f"{user.full_name} revised the decision. Reason: {reason.strip()}"
+               + (f"\nInstructions: {instructions}" if instructions else ""),
+               c.id)
+    record_audit(db, user.id, "DECISION_REVISED", "consultation", c.id,
+                 {"case_id": str(case.id), "before": before,
+                  "after": {"decision": decision,
+                            "destination_hospital_id": (str(destination.id)
+                                                        if destination else None),
+                            "resource_type": c.resource_type},
+                  "reason": reason.strip(),
+                  "new_referral_id": str(referral.id) if referral else None})
+    db.commit()
+    db.refresh(c)
+    return c

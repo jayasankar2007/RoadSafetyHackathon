@@ -34,6 +34,8 @@ EVENT_TEXT = {
     "SPECIALIST_ALERTED": "Neurosurgeon alerted",
     "SPECIALIST_TIMEOUT": "No reply before deadline",
     "SPECIALIST_DECISION": "Neurosurgeon decision",
+    "DECISION_REVISED": "Neurosurgeon revised the decision",
+    "REFERRAL_CANCELLED": "Transfer cancelled (hospital told to stand down)",
     "SPECIALIST_FALLBACK": "Automatic fallback to neurosurgical hub",
     "REFERRAL_CREATED": "Transfer request sent",
     "REFERRAL_ACCEPTED": "Receiving hospital accepted",

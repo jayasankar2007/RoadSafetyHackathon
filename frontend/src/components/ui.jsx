@@ -11,14 +11,20 @@ export function Pill({ tone = "neutral", children }) {
   return <span className={`pill ${tone}`}>{children}</span>;
 }
 
+const STATUS_LABEL = {
+  open: "Open", consultation_pending: "Waiting for neurosurgeon",
+  referral_in_progress: "Transfer in progress", transferred: "Transferred",
+  closed: "Closed (discharged)", responded: "Decided", timed_out: "No reply",
+};
+
 export function StatusPill({ status }) {
   const tone = {
     pending: "warn", responded: "ok", accepted: "ok", dispatched: "urgent",
     arrived: "ok", completed: "neutral", declined: "critical", timed_out: "critical",
-    superseded: "neutral", open: "neutral", consultation_pending: "warn",
+    superseded: "neutral", cancelled: "critical", open: "neutral", consultation_pending: "warn",
     referral_in_progress: "urgent", transferred: "ok", closed: "neutral",
   }[status] || "neutral";
-  return <Pill tone={tone}>{String(status).replaceAll("_", " ")}</Pill>;
+  return <Pill tone={tone}>{STATUS_LABEL[status] || String(status).replaceAll("_", " ")}</Pill>;
 }
 
 export function ErrorBox({ message }) {
@@ -83,6 +89,8 @@ const ACTION_TEXT = {
   SPECIALIST_ALERTED: "Neurosurgeon alerted",
   SPECIALIST_TIMEOUT: "No reply before deadline",
   SPECIALIST_DECISION: "Neurosurgeon decided",
+  DECISION_REVISED: "Neurosurgeon changed the decision",
+  REFERRAL_CANCELLED: "Transfer cancelled: hospital told to stand down",
   SPECIALIST_FALLBACK: "Automatic fallback to hub",
   REFERRAL_CREATED: "Transfer request sent to hospital",
   REFERRAL_ACCEPTED: "Receiving hospital accepted",
@@ -97,6 +105,8 @@ function detailText(e) {
   if (e.action === "SPECIALIST_ALERTED") return `${d.hospital || ""}, level ${d.escalation_level}, ${d.mode}`;
   if (e.action === "SPECIALIST_DECISION") return `${String(d.decision).replace("_", " ")}${d.minutes_to_decision != null ? `, after ${d.minutes_to_decision} min` : ""}`;
   if (e.action === "SPECIALIST_FALLBACK") return d.reason;
+  if (e.action === "DECISION_REVISED") return `${String(d.before?.decision).replace("_", " ")} → ${String(d.after?.decision).replace("_", " ")}: ${d.reason}`;
+  if (e.action === "REFERRAL_CANCELLED") return d.reason;
   if (e.action === "WATCH_CHECK") return `GCS ${d.previous_gcs ?? "?"} → ${d.gcs}`;
   if (e.action === "WATCH_OVERDUE") return `${d.minutes_late} min late`;
   if (e.action === "WATCH_STARTED") return `every ${d.interval_minutes} min`;

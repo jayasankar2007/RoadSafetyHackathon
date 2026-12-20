@@ -11,6 +11,50 @@ from app.organizations.models import Hospital, HospitalMembership
 from app.referrals.models import Referral
 from app.notifications.service import create_notification
 
+
+# Case status and doctor alert for each referral step.
+CASE_STATUS_FOR_REFERRAL = {
+    "accepted": "referral_in_progress",
+    "declined": "open",
+    "dispatched": "referral_in_progress",
+    "arrived": "transferred",
+    "completed": "transferred",
+}
+
+DOCTOR_ALERT = {
+    "accepted": ("Transfer accepted", "The receiving hospital accepted. "
+                 "Dispatch the ambulance when the patient is ready."),
+    "declined": ("Transfer declined", "The receiving hospital declined. "
+                 "Ask the neurosurgeon or coordinator for another destination."),
+    "arrived": ("Patient arrived", "The patient has reached the receiving "
+                "hospital."),
+    "completed": ("Handover complete", "The receiving hospital has completed "
+                  "the handover."),
+}
+
+
+def _sync_case(db: Session, referral: Referral, new_status: str) -> None:
+    """Keep the case status in step with its referral and tell the doctor."""
+    from app.clinical.models import ClinicalCase
+
+    case = db.get(ClinicalCase, referral.case_id)
+    if case is not None and new_status in CASE_STATUS_FOR_REFERRAL:
+        case.case_status = CASE_STATUS_FOR_REFERRAL[new_status]
+    if new_status in DOCTOR_ALERT:
+        hospital = db.get(Hospital, referral.receiving_hospital_id)
+        title, message = DOCTOR_ALERT[new_status]
+        token = f"RR-{str(referral.case_id)[:8].upper()}"
+        create_notification(
+            db=db, user_id=referral.created_by,
+            notification_type=f"referral_{new_status}",
+            title=f"Case {token}: {title.lower()} by {hospital.name}"
+            if new_status in ("accepted", "declined")
+            else f"Case {token}: {title.lower()}",
+            message=message + (f"\nHospital: {referral.receiving_hospital_response}"
+                               if referral.receiving_hospital_response else ""),
+            related_entity_id=referral.id,
+        )
+
 class ReferralNotFound(Exception):
     pass
 
@@ -215,6 +259,7 @@ def accept_referral(
 
     referral.status = "accepted"
     referral.receiving_hospital_response = response
+    _sync_case(db, referral, "accepted")
     referral.reviewed_by = user.id
     referral.reviewed_at = datetime.now(timezone.utc)
 
@@ -254,6 +299,7 @@ def decline_referral(
 
     referral.status = "declined"
     referral.receiving_hospital_response = response
+    _sync_case(db, referral, "declined")
     referral.reviewed_by = user.id
     referral.reviewed_at = datetime.now(timezone.utc)
 
@@ -292,6 +338,7 @@ def dispatch_referral(
         )
 
     referral.status = "dispatched"
+    _sync_case(db, referral, "dispatched")
     referral.dispatched_at = datetime.now(timezone.utc)
     referral.dispatch_notes = dispatch_notes
 
@@ -329,6 +376,7 @@ def confirm_arrival(
         )
 
     referral.status = "arrived"
+    _sync_case(db, referral, "arrived")
     referral.arrived_at = datetime.now(timezone.utc)
 
     record_audit(
@@ -365,6 +413,7 @@ def complete_referral(
         )
 
     referral.status = "completed"
+    _sync_case(db, referral, "completed")
     referral.completed_at = datetime.now(timezone.utc)
 
     record_audit(

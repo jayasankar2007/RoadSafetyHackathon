@@ -33,7 +33,7 @@ Refer-or-Retain gets the duty doctor a neurosurgeon's decision within minutes, *
 
 1. **Rule engine** (GCS bands + Canadian CT Head Rule) suggests one of four pathways with plain-language reasons: *Transfer now*, *Specialist review*, *CT required*, *Retain and observe*.
 2. **Automatic specialist selection.** On-call neurosurgeons are ranked by travel time (40%), their hospital's capacity (30%), current workload (20%) and response history (10%). Critical cases go to the **top three at once; the first reply wins**.
-3. **One-tap decision** on a phone: **Retain** (with instructions), **Transfer** (to a named hospital, which is alerted immediately), or **Send resource** (blood, remote guidance, specialist visit).
+3. **One-tap decision** on a phone: **Retain** (with instructions), **Transfer** (to a named hospital, which is alerted immediately), or **Send resource** (blood, remote guidance, specialist visit). The surgeon can **revise** the decision, with a reason, until the ambulance leaves: the original stays in the record, a cancelled transfer tells that hospital to stand down, and a new destination gets a new request.
 4. **Escalation.** No reply within 10 minutes alerts the next surgeon. After two rounds with no reply, the case automatically goes to the nearest neurosurgical hub, so silence never strands a patient.
 5. **Safety net for retained patients.** Most referral tools stop once a decision is made. Refer-or-Retain keeps watching the patients it decided to keep: re-checks are due every 30 minutes, the previous GCS is fed back to the rules automatically, and if GCS falls by 2 or a pupil changes the case **reopens by itself** and the top three surgeons are alerted. Missed re-checks remind the doctor, then the district coordinator.
 6. **One-page referral letter (PDF)** generated from the record: findings, criteria met, rule version, who decided what and when, with signature lines. It replaces the handwritten referral slip and is the doctor's proof that the referral followed a protocol.
@@ -46,6 +46,7 @@ Refer-or-Retain gets the duty doctor a neurosurgeon's decision within minutes, *
 | Rule engine with 33 behaviour tests | TAEI registry format: not public; not integrated yet |
 | Ranking, broadcast, 10-minute escalation, hub fallback | Hospitals: 4 "Demo" hospitals at approximate town coordinates |
 | Referral lifecycle: request, accept, dispatch, arrival | Live hospital capacity: entered by hand on the capacity screen |
+| Revising a decision, with reason, until dispatch | |
 | Audit timeline for every case | Travel times: straight-line estimate, not live traffic |
 | Safety net: scheduled re-checks, auto-reopen, reminders | |
 | One-page referral letter (PDF) | |
@@ -125,9 +126,9 @@ Create a bot with Telegram's @BotFather, put the token in `TELEGRAM_BOT_TOKEN` i
 
 **What is demonstrated (all on synthetic data):**
 
-- **66 automated backend tests pass**: 33 rule-engine scenarios, 18 access-control tests, and 15 end-to-end workflow tests on a real PostgreSQL database (ranking, broadcast, first-reply-wins, transfer creating a referral, escalation, hub fallback, safety-net start, auto-reopen on deterioration, missed re-check reminders).
+- **75 automated backend tests pass**: 33 rule-engine scenarios, 18 access-control tests, and 24 end-to-end workflow tests on a real PostgreSQL database (ranking, broadcast, first-reply-wins, transfer creating a referral, escalation, hub fallback, safety-net start, auto-reopen on deterioration, missed re-check reminders, revising a decision and cancelling or redirecting a transfer, case status following the transfer to handover).
 - **`backend/scripts/demo_walkthrough.py`** drives one complete case through every role over the live API and downloads its referral letter.
-- **`frontend/e2e/ui_e2e.py`** clicks through the same case in a real browser, as each role, then a second case where a retained patient worsens and the safety net reopens it, with no console errors.
+- **`frontend/e2e/ui_e2e.py`** clicks through the same case in a real browser, as each role, including the surgeon revising the destination and the first hospital being told to stand down, then a second case where a retained patient worsens and the safety net reopens it, with no console errors.
 
 Example synthetic run: a 27-year-old rider, GCS 8 with one unreactive pupil, at a taluk hospital without CT. The rules return *Transfer now*; three neurosurgeons are alerted at once; the first replies "Transfer to Chengalpattu" (estimated 48 min); the hub accepts; the ambulance is dispatched; every step appears in the timeline.
 

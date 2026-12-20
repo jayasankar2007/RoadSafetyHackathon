@@ -31,6 +31,7 @@ from app.consultations.schemas import (
     RosterResponse,
     SpecialistDecision,
     SpecialistRequest,
+    SpecialistRevision,
 )
 from app.consultations.workflow import (
     WorkflowConflict,
@@ -39,6 +40,7 @@ from app.consultations.workflow import (
     decide,
     process_overdue,
     request_specialist,
+    revise_decision,
 )
 from app.organizations.models import Hospital
 from app.users.models import User
@@ -322,7 +324,14 @@ def get_consultation_details(
           "travel_minutes": round(estimate_travel_minutes(origin, h))}
          for h in hubs),
         key=lambda d: (not d["has_neurosurgeon"], d["travel_minutes"]))
+    from app.referrals.models import Referral
+
+    locked = db.scalar(select(Referral).where(
+        Referral.case_id == case.id,
+        Referral.status.in_(("dispatched", "arrived", "completed"))))
     return {
+        "can_revise": (c.status == "responded" and locked is None
+                       and current_user.id == c.assigned_to),
         "consultation": ConsultationResponse.model_validate(c),
         "case": {"id": case.id, "status": case.case_status,
                  "injury_mechanism": case.injury_mechanism,
@@ -362,6 +371,7 @@ def get_case_timeline(
                   "SPECIALIST_ALERTED": 0, "SPECIALIST_TIMEOUT": 1,
                   "SPECIALIST_DECISION": 2, "SPECIALIST_FALLBACK": 3,
                   "WATCH_STARTED": 3, "WATCH_CLOSED": 4,
+                  "DECISION_REVISED": 2.5, "REFERRAL_CANCELLED": 3,
                   "REFERRAL_CREATED": 4, "REFERRAL_ACCEPTED": 5,
                   "REFERRAL_DECLINED": 5, "REFERRAL_DISPATCHED": 6,
                   "REFERRAL_ARRIVED": 7, "REFERRAL_COMPLETED": 8}
@@ -422,9 +432,11 @@ def stop_case_watch(
     except (ClinicalNotFound, ClinicalForbidden) as exc:
         handle_error(exc)
     watch = close_watch(db, case_id, current_user.id,
-                        f"Stopped by {current_user.full_name}")
+                        f"Patient discharged by {current_user.full_name}")
     if watch is None:
         raise HTTPException(status_code=404, detail="No active safety net.")
+    case = get_case(db, current_user.id, case_id)
+    case.case_status = "closed"
     db.commit()
     return _watch_dict(watch)
 
@@ -490,3 +502,26 @@ def download_referral_letter(
     })
     return Response(content=pdf, media_type="application/pdf", headers={
         "Content-Disposition": f'inline; filename="referral-{token}.pdf"'})
+
+
+
+@router.post(
+    "/{consultation_id}/revise",
+    response_model=ConsultationResponse,
+)
+def revise_specialist_decision(
+    consultation_id: UUID,
+    payload: SpecialistRevision,
+    db: Session = Depends(get_db),
+    current_user=Depends(require_roles("neurosurgeon")),
+):
+    """Change a decision until the ambulance leaves. The original stays in
+    the record; a cancelled transfer tells the hospital to stand down."""
+    try:
+        return revise_decision(db, consultation_id, current_user,
+                               payload.decision, payload.reason,
+                               payload.instructions,
+                               payload.destination_hospital_id,
+                               payload.resource_type)
+    except WORKFLOW_ERRORS as exc:
+        handle_error(exc)

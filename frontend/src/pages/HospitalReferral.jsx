@@ -76,6 +76,10 @@ export default function HospitalReferral() {
         {["completed", "declined"].includes(r.status) && (
           <p className="muted">This referral is {r.status}.</p>
         )}
+        {r.status === "cancelled" && (
+          <div className="error">Transfer cancelled: the neurosurgeon changed the
+            decision. Stand down for this patient.</div>
+        )}
         <ErrorBox message={error} />
         <Link to="/hospital">Back to incoming</Link>
       </aside>

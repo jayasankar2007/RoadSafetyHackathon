@@ -398,3 +398,143 @@ def test_missed_recheck_alerts_doctor_then_coordinator(db, world):
     _assess(db, world)
     db.refresh(watch)
     assert watch.missed_alerts == 0 and watch.status == "active"
+
+
+# ---------------------------------------------------------------------------
+# Revising a decision
+# ---------------------------------------------------------------------------
+
+from app.consultations.workflow import revise_decision  # noqa: E402
+
+
+def _decided(db, world, decision="transfer", dest="near_hub"):
+    c = request_specialist(db, world["case"].id, world["doctor"],
+                           "GCS 12, please advise", now=NOW)[0]
+    kwargs = {"destination_hospital_id": world[dest].id} if decision == "transfer" else {}
+    return decide(db, c.id, world["surgeons"][0], decision, "first call", **kwargs)
+
+
+def _referrals(db):
+    return {r.receiving_hospital_id: r.status
+            for r in db.scalars(select(Referral)).all()}
+
+
+def test_revise_transfer_to_retain_cancels_and_starts_safety_net(db, world):
+    c = _decided(db, world)
+    revise_decision(db, c.id, world["surgeons"][0], "retain",
+                    "CT reviewed again: no surgical lesion", "Observe here")
+    assert _referrals(db) == {world["near_hub"].id: "cancelled"}
+    assert _watch(db).status == "active"
+    db.refresh(world["case"])
+    assert world["case"].case_status == "open"
+    kinds = {(n.user_id, n.notification_type)
+             for n in db.scalars(select(Notification)).all()}
+    assert (world["receiver"].id, "transfer_cancelled") in kinds
+    assert (world["doctor"].id, "consultation_revised") in kinds
+    assert "DECISION_REVISED" in _audit_actions(db)
+
+
+def test_revise_destination_cancels_old_and_creates_new_referral(db, world):
+    c = _decided(db, world)
+    revise_decision(db, c.id, world["surgeons"][0], "transfer",
+                    "Near hub theatre now busy",
+                    destination_hospital_id=world["far_hub"].id)
+    assert _referrals(db) == {world["near_hub"].id: "cancelled",
+                              world["far_hub"].id: "pending"}
+
+
+def test_revise_instructions_only_keeps_same_referral(db, world):
+    c = _decided(db, world)
+    revise_decision(db, c.id, world["surgeons"][0], "transfer",
+                    "Adding airway advice", "Intubate before moving",
+                    destination_hospital_id=world["near_hub"].id)
+    assert _referrals(db) == {world["near_hub"].id: "pending"}
+    db.refresh(c)
+    assert c.instructions == "Intubate before moving"
+
+
+def test_revise_retain_to_transfer_closes_safety_net(db, world):
+    c = _decided(db, world, decision="retain")
+    assert _watch(db).status == "active"
+    revise_decision(db, c.id, world["surgeons"][0], "transfer",
+                    "Patient now drowsy", destination_hospital_id=world["near_hub"].id)
+    assert _watch(db).status == "closed"
+    assert _referrals(db) == {world["near_hub"].id: "pending"}
+
+
+def test_revise_blocked_once_ambulance_has_left(db, world):
+    c = _decided(db, world)
+    referral = db.scalar(select(Referral))
+    referral.status = "dispatched"
+    db.commit()
+    with pytest.raises(WorkflowConflict, match="already on the way"):
+        revise_decision(db, c.id, world["surgeons"][0], "retain",
+                        "Changed my mind")
+
+
+def test_revise_needs_reason_and_the_deciding_surgeon(db, world):
+    c = _decided(db, world)
+    with pytest.raises(WorkflowConflict):
+        revise_decision(db, c.id, world["surgeons"][0], "retain", "no")
+    with pytest.raises(WorkflowForbidden):
+        revise_decision(db, c.id, world["surgeons"][1], "retain",
+                        "I disagree with my colleague")
+
+
+def test_cancelled_transfer_cannot_be_accepted(db, world):
+    from app.referrals.service import ReferralConflict, accept_referral
+
+    c = _decided(db, world)
+    revise_decision(db, c.id, world["surgeons"][0], "retain",
+                    "No longer needed")
+    referral = db.scalar(select(Referral))
+    with pytest.raises(ReferralConflict, match="Only pending"):
+        accept_referral(db, referral.id, "ok", world["receiver"])
+
+
+# ---------------------------------------------------------------------------
+# Case status follows the transfer to the end, and the doctor is told
+# ---------------------------------------------------------------------------
+
+def test_case_status_and_doctor_alerts_follow_the_transfer(db, world):
+    from app.referrals.service import (
+        accept_referral, complete_referral, confirm_arrival, dispatch_referral)
+
+    _decided(db, world)
+    referral = db.scalar(select(Referral))
+
+    def status():
+        db.refresh(world["case"])
+        return world["case"].case_status
+
+    assert status() == "referral_in_progress"
+    accept_referral(db, referral.id, "Theatre ready", world["receiver"])
+    assert status() == "referral_in_progress"
+    dispatch_referral(db, referral.id, "108 left", world["doctor"])
+    assert status() == "referral_in_progress"
+    confirm_arrival(db, referral.id, world["receiver"])
+    assert status() == "transferred"
+    complete_referral(db, referral.id, world["receiver"])
+    assert status() == "transferred"
+
+    doctor_alerts = {n.notification_type for n in db.scalars(
+        select(Notification).where(Notification.user_id == world["doctor"].id))}
+    assert {"referral_accepted", "referral_arrived",
+            "referral_completed"} <= doctor_alerts
+    accepted = db.scalar(select(Notification).where(
+        Notification.notification_type == "referral_accepted"))
+    assert "Theatre ready" in accepted.message
+
+
+def test_declined_transfer_reopens_case_for_the_doctor(db, world):
+    from app.referrals.service import decline_referral
+
+    _decided(db, world)
+    referral = db.scalar(select(Referral))
+    decline_referral(db, referral.id, "No ICU bed", world["receiver"])
+    db.refresh(world["case"])
+    assert world["case"].case_status == "open"
+    declined = db.scalar(select(Notification).where(
+        Notification.notification_type == "referral_declined"))
+    assert declined.user_id == world["doctor"].id
+    assert "No ICU bed" in declined.message

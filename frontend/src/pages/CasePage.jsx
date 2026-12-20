@@ -57,7 +57,7 @@ export default function CasePage() {
   const { kase, result, consultations, referrals, timeline, hospitalName, watch } = data;
   const pending = consultations.filter((c) => c.status === "pending");
   const decided = consultations.find((c) => c.status === "responded");
-  const referral = referrals[0];
+  const referral = referrals.find((r) => r.status !== "cancelled") || referrals[0];
   const urgency = result?.urgency || "urgent";
   const canRequest = !pending.length && !decided && !referral && !!result;
   const lowPriority = result && ["RETAIN_OBSERVE", "CT_REQUIRED"].includes(result.pathway);
@@ -130,7 +130,7 @@ export default function CasePage() {
           </Link>
           {watch?.status === "active" && (
             <button className="ghost" disabled={busy} onClick={stopWatch}>
-              Stop re-checks (discharged)</button>
+              Discharge patient (stop re-checks)</button>
           )}
           <button className="ghost" disabled={busy} onClick={downloadLetter}>
             Download referral letter (PDF)</button>
@@ -196,6 +196,12 @@ export default function CasePage() {
             )}
             {referral.status === "pending" && <p className="muted">Waiting for the
               receiving hospital to accept.</p>}
+            {referral.status === "dispatched" && <p className="muted">Ambulance on the
+              way. The status changes when the hospital confirms arrival.</p>}
+            {referral.status === "arrived" && <p>Patient has arrived at the receiving
+              hospital.</p>}
+            {referral.status === "completed" && <p>Handover complete. This case is
+              finished on your side.</p>}
             {referral.status === "accepted" && (
               <button className="primary" disabled={busy} onClick={dispatch}>
                 Ambulance has left: mark dispatched
@@ -203,6 +209,8 @@ export default function CasePage() {
             )}
             {referral.status === "declined" && <p>Declined. Ask the neurosurgeon or
               coordinator for another destination.</p>}
+            {referral.status === "cancelled" && <p>Cancelled: the neurosurgeon changed
+              the decision. See the timeline.</p>}
           </section>
         )}
       </div>

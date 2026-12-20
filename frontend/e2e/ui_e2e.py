@@ -67,9 +67,28 @@ with sync_playwright() as p:
     neuro.get_by_label("Instructions for the duty doctor").fill(
         "Intubate if GCS falls further. Head up 30 degrees. Send with doctor.")
     neuro.get_by_role("button", name="Send decision").click()
-    expect(neuro.locator(".decision .pathway")).to_have_text("Transfer", timeout=8000)
+    expect(neuro.locator(".decision .pathway")).to_contain_text("Transfer", timeout=8000)
     neuro.screenshot(path=f"{SHOTS}/06_specialist_decided_mobile.png", full_page=True)
-    print("destination:", dest)
+    first_dest = dest
+
+    # The surgeon changes their mind: send the patient to the other hub.
+    neuro.get_by_role("button", name="Revise decision").click()
+    neuro.get_by_label("Destination").select_option(index=2)
+    dest = neuro.get_by_label("Destination").evaluate("s => s.options[s.selectedIndex].text")
+    # No reason yet: the app must not allow sending.
+    expect(neuro.get_by_role("button", name="Send revised decision")).to_be_disabled()
+    neuro.get_by_label("Reason for the change (required)").fill("First hub theatre now busy")
+    neuro.get_by_role("button", name="Send revised decision").click()
+    expect(neuro.get_by_role("button", name="Revise decision")).to_be_visible(timeout=8000)
+    neuro.screenshot(path=f"{SHOTS}/06b_specialist_revised_mobile.png", full_page=True)
+    print("destination:", first_dest, "-> revised to", dest)
+
+    # The first hospital sees the cancellation.
+    old = ctx(b)
+    login(old, "hub1@demo.ror" if "Chengalpattu" in first_dest else "hub2@demo.ror")
+    old.goto(f"{URL}/hospital")
+    old.locator(".row-link").first.click()
+    expect(old.get_by_text("Transfer cancelled: the neurosurgeon changed")).to_be_visible(timeout=8000)
 
     desk = ctx(b)
     login(desk, "hub1@demo.ror" if "Chengalpattu" in dest else "hub2@demo.ror")
@@ -82,6 +101,19 @@ with sync_playwright() as p:
     page.goto(case_url)
     page.get_by_role("button", name="Ambulance has left: mark dispatched").click(timeout=10000)
     expect(page.locator(".timeline")).to_contain_text("Ambulance dispatched", timeout=10000)
+
+    # Hospital confirms arrival and handover; the doctor's dashboard follows.
+    desk.reload()
+    desk.get_by_role("button", name="Patient has arrived").click(timeout=10000)
+    desk.get_by_role("button", name="Handover complete").click(timeout=10000)
+    expect(desk.get_by_text("This referral is completed")).to_be_visible(timeout=8000)
+    page.goto(f"{URL}/doctor")
+    first = page.locator(".row-link").first
+    expect(first).to_contain_text("Transferred", timeout=10000)
+    expect(first).to_contain_text("handover complete")
+    page.screenshot(path=f"{SHOTS}/08b_doctor_dashboard.png", full_page=True)
+    page.goto(case_url)
+    expect(page.get_by_text("Handover complete. This case is finished")).to_be_visible(timeout=8000)
     page.screenshot(path=f"{SHOTS}/08_case_timeline.png", full_page=True)
 
     coord = ctx(b)

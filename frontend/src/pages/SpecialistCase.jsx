@@ -17,6 +17,8 @@ export default function SpecialistCase() {
   const [instructions, setInstructions] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [revising, setRevising] = useState(false);
+  const [reason, setReason] = useState("");
 
   const { data, error: loadError, reload } = usePolling(
     () => api.get(`/consultations/${consultationId}/details`).then((r) => r.data),
@@ -27,25 +29,41 @@ export default function SpecialistCase() {
 
   const { consultation: c, patient, origin_hospital: origin, assessment,
     destinations, requested_by: requester, case: kase } = data;
-  const open = c.status === "pending";
+  const open = c.status === "pending" || revising;
   const input = assessment?.input || {};
 
   const submit = async () => {
     setBusy(true);
     setError("");
     try {
-      await api.post(`/consultations/${consultationId}/decision`, {
+      const body = {
         decision: choice,
         instructions: instructions || null,
         destination_hospital_id: choice === "transfer" ? destination : null,
         resource_type: choice === "send_resource" ? resource : null,
-      });
+      };
+      if (revising) {
+        await api.post(`/consultations/${consultationId}/revise`, { ...body, reason });
+        setRevising(false);
+        setReason("");
+      } else {
+        await api.post(`/consultations/${consultationId}/decision`, body);
+      }
       await reload();
     } catch (e) { setError(errorText(e)); await reload(); }
     finally { setBusy(false); }
   };
 
-  const ready = choice && (choice !== "transfer" || destination);
+  const ready = choice && (choice !== "transfer" || destination) &&
+    (!revising || reason.trim().length >= 5);
+
+  const startRevising = () => {
+    setChoice(c.decision);
+    setDestination(c.destination_hospital_id || "");
+    setResource(c.resource_type || RESOURCES[0]);
+    setInstructions(c.instructions || "");
+    setRevising(true);
+  };
 
   return (
     <div className="case-layout">
@@ -57,7 +75,8 @@ export default function SpecialistCase() {
           </div>
           <div className="stack-right">
             <Pill tone={c.urgency === "critical" ? "critical" : "urgent"}>{c.urgency}</Pill>
-            {open ? <Countdown deadline={c.deadline_at} /> : <StatusPill status={c.status} />}
+            {c.status === "pending" ? <Countdown deadline={c.deadline_at} />
+              : <StatusPill status={c.status} />}
           </div>
         </div>
 
@@ -84,7 +103,9 @@ export default function SpecialistCase() {
             {c.status === "responded" ? (
               <>
                 <div className="pathway">{{ retain: t("retain"), transfer: t("transfer"),
-                  send_resource: t("sendResource") }[c.decision]}</div>
+                  send_resource: t("sendResource") }[c.decision]}
+                  {c.decision === "transfer" && ` → ${destinations.find((d) => d.id === c.destination_hospital_id)?.name || ""}`}
+                  {c.decision === "send_resource" && `: ${c.resource_type}`}</div>
                 {c.instructions && <p>{c.instructions}</p>}
               </>
             ) : c.status === "superseded" ? (
@@ -92,11 +113,22 @@ export default function SpecialistCase() {
             ) : (
               <p>This request {c.status.replace("_", " ")}; it was passed on automatically.</p>
             )}
+            {data.can_revise && (
+              <button className="ghost" onClick={startRevising}>Revise decision</button>
+            )}
+            {c.status === "responded" && !data.can_revise && (
+              <p className="muted small">The patient is on the way; call the receiving
+                hospital directly to change anything.</p>
+            )}
             <Link to="/specialist">Back to requests</Link>
           </div>
         )}
         {open && (
           <>
+            {revising && (
+              <p className="muted small">Changing your decision keeps the original in the
+                record. A cancelled transfer tells the hospital to stand down.</p>
+            )}
             <div className="three">
               <button className={`big retain ${choice === "retain" ? "on" : ""}`}
                       onClick={() => setChoice("retain")}>{t("retain")}</button>
@@ -133,10 +165,19 @@ export default function SpecialistCase() {
                           onChange={(e) => setInstructions(e.target.value)} />
               </label>
             )}
+            {revising && (
+              <label>Reason for the change (required)
+                <input value={reason} placeholder="e.g. Repeat CT shows no bleed"
+                       onChange={(e) => setReason(e.target.value)} />
+              </label>
+            )}
             <ErrorBox message={error} />
             <button className="primary block" disabled={!ready || busy} onClick={submit}>
-              {busy ? "Sending…" : "Send decision"}
+              {busy ? "Sending…" : revising ? "Send revised decision" : "Send decision"}
             </button>
+            {revising && (
+              <button className="ghost block" onClick={() => setRevising(false)}>Cancel</button>
+            )}
           </>
         )}
       </aside>

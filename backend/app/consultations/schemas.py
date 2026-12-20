@@ -76,3 +76,7 @@ class RosterResponse(BaseModel):
 
 class AvailabilityUpdate(BaseModel):
     is_available: bool
+
+
+class SpecialistRevision(SpecialistDecision):
+    reason: str = Field(min_length=5, max_length=500)
