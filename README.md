@@ -206,15 +206,18 @@ How to read it:
 
 ## 7. Demo and pitch links
 
-- Demo video (2 minutes): *(add Google Drive link)*
-- Pitch deck: *(add Google Drive link)*
+- Demo video (2 minutes): [Google Drive](https://drive.google.com/file/d/1w8EanHQoX74d9mCAVaJUvHUAwrlEPdvR/view?usp=drive_link)
+- Pitch deck: [`docs/submission/Refer_or_Retain_Pitch_Deck.pptx`](docs/submission/Refer_or_Retain_Pitch_Deck.pptx)
+- Idea submission: [`docs/submission/Refer_or_Retain_Idea_Submission.pdf`](docs/submission/Refer_or_Retain_Idea_Submission.pdf)
 
 ## 8. Team
 
+**Team Neuro Nexus**, Saveetha Engineering College, Chennai
+
 | Member | Built |
 |---|---|
-| Jayasankar Gnanadesigan | *(fill in)* |
-| Madhumithra | *(fill in)* |
+| Jayasankar Gnanadesigan (ECE) | Rules engine, specialist ranking and escalation, safety net, referral letter, simulation, role screens, pitch deck |
+| Madhumithra | First backend (accounts, cases, referrals, database) and its API tests, testing every role end to end, demo video |
 
 ---
 
