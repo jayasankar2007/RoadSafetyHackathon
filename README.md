@@ -217,7 +217,8 @@ How to read it:
 | Member | Built |
 |---|---|
 | Jayasankar Gnanadesigan (ECE) | Rules engine, specialist ranking and escalation, safety net, referral letter, simulation, role screens, pitch deck |
-| Madhumithra | First backend (accounts, cases, referrals, database) and its API tests, testing every role end to end, demo video |
+| Madhumithra P | First backend (accounts, cases, referrals, database) and its API tests, testing every role end to end, demo video |
+| Padmasree P | Team member |
 
 ---
 
